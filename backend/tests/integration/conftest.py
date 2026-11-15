@@ -8,6 +8,9 @@ Isolation:
   migrates it to ``head`` with Alembic and drops it at the end of the run.
 - ``db_session`` wraps each test in a transaction that is always rolled back.
 - ``temporary_database`` gives migration tests their own empty database.
+- ``api_data`` (session scope) is a separate disposable database seeded once with the
+  fictional catalogue and *committed*, so API tests exercise the real request-scoped
+  session dependency, connection pool and read-only transactions.
 
 The database named in TEST_DATABASE_URL is only used to issue CREATE/DROP DATABASE.
 """
@@ -16,19 +19,29 @@ import os
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, create_engine, text
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from app.db.session import create_db_engine
+from app.main import create_app
 from tests.factories import make_settings
+from tests.fixtures.fictional_catalog import (
+    ApiCases,
+    FictionalCatalog,
+    seed_api_cases,
+    seed_fictional_catalog,
+)
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
@@ -122,3 +135,59 @@ def assert_violates(db_session: Session) -> Callable[..., None]:
         assert actual == constraint_name, f"expected {constraint_name}, got {actual}"
 
     return _assert
+
+
+# --- Public API test infrastructure ------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SeededApiData:
+    database_url: str
+    catalog: FictionalCatalog
+    cases: ApiCases
+
+
+@pytest.fixture(scope="session")
+def api_data() -> Iterator[SeededApiData]:
+    with _temporary_database("api") as url:
+        command.upgrade(alembic_config(url), "head")
+        engine = create_db_engine(make_settings(database_url=url))
+        try:
+            # expire_on_commit=False keeps ids/attributes readable after the session closes.
+            with Session(engine, expire_on_commit=False) as session:
+                catalog = seed_fictional_catalog(session)
+                cases = seed_api_cases(session, catalog)
+                session.commit()
+        finally:
+            engine.dispose()
+        yield SeededApiData(database_url=url, catalog=catalog, cases=cases)
+
+
+@pytest.fixture(scope="session")
+def api_app(api_data: SeededApiData) -> Iterator[FastAPI]:
+    app = create_app(make_settings(database_url=api_data.database_url))
+    yield app
+    app.state.db_engine.dispose()
+
+
+@pytest.fixture
+def api_client(api_app: FastAPI) -> Iterator[TestClient]:
+    api_app.dependency_overrides.clear()
+    with TestClient(api_app, raise_server_exceptions=False) as client:
+        yield client
+    api_app.dependency_overrides.clear()
+
+
+@contextmanager
+def count_queries(engine: Engine) -> Iterator[list[str]]:
+    """Collect every SQL statement sent through ``engine`` while the block runs."""
+    statements: list[str] = []
+
+    def _record(_conn, _cursor, statement, _params, _context, _executemany) -> None:
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", _record)
+    try:
+        yield statements
+    finally:
+        event.remove(engine, "before_cursor_execute", _record)

@@ -227,3 +227,116 @@ def seed_fictional_catalog(session: Session) -> FictionalCatalog:
         kub_v2=kub_v2,
         kt_draft=kt_draft,
     )
+
+
+@dataclass
+class ApiCases:
+    """Additional fictional records used by the public API tests."""
+
+    sifalin: Medication  # Turkish letters in the brand; ingredient contains "kurgu"
+    kurgu_percent: Medication  # literal "%" in the brand (LIKE escaping)
+    ciftli: Medication  # two ingredients sharing the substring "ortak" (no duplicates)
+    ciftli_tablet: MedicationProduct
+    ciftli_syrup: MedicationProduct
+    public_kub_250: OfficialDocument  # verified current → public
+    unverified_superseded_kub_250: OfficialDocument  # superseded without verified_at → hidden
+    withdrawn_kt_250: OfficialDocument  # withdrawn (verified) → hidden
+
+
+def seed_api_cases(session: Session, catalog: FictionalCatalog) -> ApiCases:
+    """Insert extra fictional search and visibility cases. Does not commit."""
+    medications = MedicationRepository(session)
+    documents = OfficialDocumentRepository(session)
+
+    kurgulamin = medications.create_active_ingredient(ActiveIngredientCreate(name="Kurgulamin"))
+    ortakazol = medications.create_active_ingredient(ActiveIngredientCreate(name="Ortakazol"))
+    ortakamin = medications.create_active_ingredient(ActiveIngredientCreate(name="Ortakamin"))
+
+    sifalin = medications.create_medication(MedicationCreate(brand_name="Şifalin"))
+    medications.create_product(
+        sifalin.id,
+        MedicationProductCreate(
+            strength="%2",
+            pharmaceutical_form="krem",
+            status=ProductStatus.ACTIVE,
+            active_ingredients=[ProductIngredientCreate(active_ingredient_id=kurgulamin.id)],
+        ),
+    )
+    kurgu_percent = medications.create_medication(MedicationCreate(brand_name="Kurgu%Test"))
+
+    ciftli = medications.create_medication(MedicationCreate(brand_name="Çiftli"))
+    both = [
+        ProductIngredientCreate(active_ingredient_id=ortakazol.id),
+        ProductIngredientCreate(active_ingredient_id=ortakamin.id),
+    ]
+    ciftli_tablet = medications.create_product(
+        ciftli.id,
+        MedicationProductCreate(
+            strength="10 mg + 5 mg",
+            pharmaceutical_form="tablet",
+            status=ProductStatus.ACTIVE,
+            active_ingredients=both,
+        ),
+    )
+    ciftli_syrup = medications.create_product(
+        ciftli.id,
+        MedicationProductCreate(
+            strength="10 mg/5 ml + 5 mg/5 ml",
+            pharmaceutical_form="şurup",
+            status=ProductStatus.ACTIVE,
+            active_ingredients=both,
+        ),
+    )
+
+    product_id = catalog.kurgulin_250_tablet.id
+    public_kub = add_document_version(
+        documents,
+        product_id,
+        OfficialDocumentCreate(
+            document_type=DocumentType.KUB,
+            title="Kurgulin 250 mg KÜB (kurgusal)",
+            source_url="https://example.invalid/kurgusal/kurgulin-250-kub-v1.pdf",
+            document_version="1",
+            publication_date=date(2025, 6, 1),
+            verified_at=datetime(2025, 6, 2, 9, 0, tzinfo=UTC),
+            status=DocumentStatus.CURRENT,
+            sections=_sections("Kurgulin 250 KÜB", 1),
+        ),
+    )
+    # Inserted directly (bypassing the versioning service) to model inconsistent data:
+    # a superseded version that was never verified must not become public.
+    unverified = documents.add(
+        product_id,
+        OfficialDocumentCreate(
+            document_type=DocumentType.KUB,
+            title="Kurgulin 250 mg KÜB eski taslak (kurgusal)",
+            source_url="https://example.invalid/kurgusal/kurgulin-250-kub-v0.pdf",
+            document_version="0",
+            publication_date=date(2024, 6, 1),
+            status=DocumentStatus.SUPERSEDED,
+            sections=_sections("Doğrulanmamış", 1),
+        ),
+    )
+    withdrawn = documents.add(
+        product_id,
+        OfficialDocumentCreate(
+            document_type=DocumentType.KT,
+            title="Kurgulin 250 mg KT geri çekilmiş (kurgusal)",
+            source_url="https://example.invalid/kurgusal/kurgulin-250-kt-v1.pdf",
+            document_version="1",
+            verified_at=datetime(2025, 1, 1, 9, 0, tzinfo=UTC),
+            status=DocumentStatus.WITHDRAWN,
+            sections=_sections("Geri çekilmiş", 1),
+        ),
+    )
+
+    return ApiCases(
+        sifalin=sifalin,
+        kurgu_percent=kurgu_percent,
+        ciftli=ciftli,
+        ciftli_tablet=ciftli_tablet,
+        ciftli_syrup=ciftli_syrup,
+        public_kub_250=public_kub,
+        unverified_superseded_kub_250=unverified,
+        withdrawn_kt_250=withdrawn,
+    )

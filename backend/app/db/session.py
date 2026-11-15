@@ -69,3 +69,20 @@ def get_db(request: Request) -> Iterator[Session]:
         raise
     finally:
         session.close()
+
+
+def get_read_only_db(request: Request) -> Iterator[Session]:
+    """Yield a request-scoped session for read-only endpoints.
+
+    On PostgreSQL the transaction is declared ``READ ONLY``, so any accidental write is
+    rejected by the database itself. The transaction is never committed: it is rolled
+    back and the connection returned to the pool when the request finishes.
+    """
+    session_factory: sessionmaker[Session] = request.app.state.db_session_factory
+    session = session_factory()
+    try:
+        if session.get_bind().dialect.name == "postgresql":
+            session.execute(text("SET TRANSACTION READ ONLY"))
+        yield session
+    finally:
+        session.close()  # rolls back the open transaction

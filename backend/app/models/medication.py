@@ -86,7 +86,10 @@ class Medication(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     products: Mapped[list["MedicationProduct"]] = relationship(
         back_populates="medication",
         passive_deletes="all",
-        order_by="(MedicationProduct.pharmaceutical_form, MedicationProduct.strength)",
+        order_by=(
+            "(MedicationProduct.pharmaceutical_form, MedicationProduct.strength,"
+            " MedicationProduct.package_description.nulls_first(), MedicationProduct.id)"
+        ),
     )
 
     def __repr__(self) -> str:

@@ -1,7 +1,7 @@
 # Mimari Notları
 
-Bu belge, Kilometre Taşı 1 itibarıyla **mevcut** altyapıyı açıklar. Veritabanı şemasının
-ayrıntıları için: [database-schema.md](database-schema.md).
+Bu belge, Kilometre Taşı 2 itibarıyla **mevcut** altyapıyı açıklar. Veritabanı şeması için:
+[database-schema.md](database-schema.md) · API için: [api.md](api.md).
 
 ## Genel Yaklaşım
 
@@ -26,7 +26,7 @@ RequestContextMiddleware  istek kimliği, erişim logu, yakalanmamış istisna �
 Exception handlers        HTTPException / doğrulama hataları → ortak hata zarfı
   │
   ▼
-api/v1 router  ──▶  (gelecekte) services/*  ──▶  repository  ──▶  db (Session)  ──▶  PostgreSQL
+api/v1 routes  ──▶  services (MedicationCatalog)  ──▶  repository  ──▶  db (Session)  ──▶  PostgreSQL
 ```
 
 ### Uygulama Fabrikası
@@ -66,6 +66,22 @@ olarak kapatılması).
   otomatik biçimlenir.
 - Alembic, bağlantı URL'sini uygulama ayarlarından alır; `alembic.ini` içinde kimlik bilgisi
   bulunmaz.
+
+### Salt Okunur İlaç API'si
+
+- **Rotalar** (`app/api/v1/routes/medicines.py`, `products.py`, `documents.py`) yalnızca
+  HTTP ile ilgilenir: parametre doğrulama, 404 kararı ve yanıt şemasına dönüştürme.
+- **`MedicationCatalog`** (`app/services/medications/catalog.py`) repository sorgularını
+  belge görünürlük politikasıyla (`visibility.py`) birleştirir.
+- **Repository** sorguları N+1 olmadan çalışır: çoka-bir ilişkiler `joinedload`, bire-çok
+  ilişkiler `selectinload` ile yüklenir; arama `EXISTS` alt sorgusu kullanır ve sayım ile
+  sayfa olmak üzere iki sorgudan oluşur.
+- **Oturumlar:** `get_read_only_db` bağımlılığı istek başına bir oturum açar, PostgreSQL'de
+  işlemi `READ ONLY` olarak bildirir ve istek bitince (hata durumunda da) oturumu kapatır.
+  Global/paylaşılan oturum yoktur; testler `app.dependency_overrides` ile oturumu değiştirebilir.
+- **Yanıtlar** `app/schemas/catalog.py` içindeki açık Pydantic şemalarıyla üretilir; ORM
+  nesneleri doğrudan serileştirilmez ve iç alanlar (normalize anahtarlar, checksum, iç zaman
+  damgaları) dışarı verilmez.
 
 ### Sağlık Kontrolleri
 

@@ -6,10 +6,10 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 > **Önemli:** MediLens AI bir **ilaç bilgilendirme** uygulamasıdır. Tanı koymaz, tedavi
 > önermez ve hekim ya da eczacı görüşünün yerine geçmez.
 
-> **Proje durumu:** Kilometre Taşı 0 (Proje Altyapısı) ve Kilometre Taşı 1 (İlaç Veritabanı
-> Şeması ve Migrasyonlar) tamamlandı. Teknik altyapı ve ilaç veritabanı şeması mevcuttur;
-> aşağıda listelenen MVP özelliklerinin **hiçbiri henüz uygulanmamıştır** ve veritabanında
-> gerçek ilaç verisi yoktur.
+> **Proje durumu:** Kilometre Taşı 0 (Proje Altyapısı), 1 (İlaç Veritabanı Şeması ve
+> Migrasyonlar) ve 2 (Salt Okunur İlaç API'si) tamamlandı. Teknik altyapı, ilaç veritabanı
+> şeması ve salt okunur ilaç API'si mevcuttur; aşağıda listelenen MVP özelliklerinin
+> **hiçbiri henüz uçtan uca uygulanmamıştır** ve veritabanında gerçek ilaç verisi yoktur.
 
 ---
 
@@ -327,15 +327,50 @@ Gelişmiş (isteğe bağlı): `DB_POOL_SIZE` (5), `DB_MAX_OVERFLOW` (10), `DB_CO
 |--------|-----|----------|
 | GET | `/api/v1/health` | Canlılık kontrolü. Veritabanına bağlanmaz. Yanıt: `{"status": "ok", "service": "medilens-api"}` |
 | GET | `/api/v1/ready` | Hazırlık kontrolü. PostgreSQL bağlantısını test eder; başarılıysa `200`, değilse `503` döner |
+| GET | `/api/v1/medicines` | İlaç arama: marka veya etkin madde, kısmi, Türkçe karakter duyarsız; `query`, `limit` (1–50, varsayılan 20), `offset` (0–10000) |
+| GET | `/api/v1/medicines/{medication_id}` | İlaç (marka) ayrıntısı ve ürün varyantları |
+| GET | `/api/v1/products/{product_id}` | Ürün varyantı: etki gücü (olduğu gibi), form, etkin maddeler, GTIN'ler, herkese açık belge meta verileri |
+| GET | `/api/v1/products/by-gtin/{gtin}` | GTIN-8/12/13/14 doğrulanır, GTIN-14'e çevrilir ve tam eşleşme aranır |
+| GET | `/api/v1/products/{product_id}/documents` | Herkese açık KÜB/KT sürümleri (meta veri, önce `current`); `document_type` filtresi |
+| GET | `/api/v1/documents/{document_id}/sections` | Herkese açık bir belgenin bölümleri (`section_order` sırasıyla) |
 | GET | `/docs`, `/redoc` | OpenAPI dokümantasyonu (production'da varsayılan olarak kapalı) |
 | GET | `/api/v1/openapi.json` | OpenAPI şeması |
+
+İlaç API'si **salt okunurdur** (yalnızca `GET`; oturumlar PostgreSQL'de `READ ONLY` işlem
+olarak açılır) ve tıbbi tavsiye sunmaz. Parametreler, yanıt örnekleri, sayfalama, GTIN
+davranışı ve hata kodları: **[docs/api.md](docs/api.md)**.
+
+**Resmî belge görünürlük politikası:** Yalnızca doğrulanmış (`verified_at` dolu) ve durumu
+`current` veya `superseded` olan belge sürümleri gösterilir. Taslak (`draft`), geri çekilmiş
+(`withdrawn`) ve doğrulanmamış belgeler hiçbir uç noktada yer almaz; bu belgelerin bölümleri
+istendiğinde, var olmayan bir belgeyle aynı `404` yanıtı döner.
+
+**GTIN araması** yalnızca katalog kaydını bulur; ambalajın orijinalliğini doğrulamaz ve İlaç
+Takip Sistemi'ni (İTS) sorgulamaz.
+
+Örnek (kurgusal kayıt):
+
+```http
+GET /api/v1/medicines?query=sifa
+```
+
+```json
+{"items": [{"id": "6c5b4a39-2817-4f6e-9d5c-4b3a29180716", "brand_name": "Şifalin", "manufacturer": null}], "total": 1, "limit": 20, "offset": 0}
+```
 
 Tüm hatalar tek tip bir zarf ile döner ve iç ayrıntılar (istisna mesajları, gönderilen
 değerler) istemciye gösterilmez:
 
 ```json
-{"error": {"code": "not_found", "message": "Not Found", "request_id": "3f2c..."}}
+{"error": {"code": "not_found", "message": "Product not found.", "request_id": "3f2c..."}}
 ```
+
+| HTTP | `code` | Ne zaman |
+|------|--------|----------|
+| 404 | `not_found` | Kayıt yok veya herkese açık değil |
+| 405 | `method_not_allowed` | Desteklenmeyen HTTP yöntemi |
+| 422 | `validation_error` | Geçersiz parametre (UUID, `limit`, `offset`, `query` uzunluğu, GTIN, `document_type`) |
+| 500 | `internal_error` | Beklenmeyen hata (ayrıntı gösterilmez) |
 
 Her yanıtta bir `X-Request-ID` başlığı bulunur; aynı kimlik loglarda da yer alır.
 
@@ -390,6 +425,13 @@ Test kapsamı:
   çoklu varyant ve çoklu etkin madde, tekrarlanan GTIN reddi, belge sürümlerinin korunması,
   bölüm sıralaması, repository sorguları, migrasyon `upgrade → downgrade → upgrade` döngüsü
   ve modeller ile migrasyonlar arasında fark olmaması.
+- **İlaç API'si (PostgreSQL):** marka ve etkin madde araması, Türkçe karakter
+  normalizasyonu, kısmi eşleşme, `%`/`_` kaçışlama, tekrar önleme, sayfalama ve geçersiz
+  parametreler, ilaç/ürün ayrıntısı ve 404'ler, GTIN (geçerli / bilinmeyen / hatalı),
+  belge listesi ve türe göre filtre, tarihî sürümler, bölüm sıralaması, taslak / geri
+  çekilmiş / doğrulanmamış belgelerin gizlenmesi, oturumların havuza iadesi (hata
+  durumunda dahil), salt okunur işlem, bağımlılık değiştirme (override), N+1 sorgu
+  regresyon testleri, hata zarfı tutarlılığı ve arama terimlerinin loglanmaması.
 - **Birim:** Türkçe duyarlı ad normalizasyonu, GTIN doğrulama, Pydantic şemaları.
 
 Testlerde kullanılan ilaç kayıtları `tests/fixtures/fictional_catalog.py` içinde bulunur ve
@@ -425,13 +467,13 @@ medilens-ai/
 │       └── package.json
 ├── backend/
 │   ├── app/
-│   │   ├── api/v1/              # /api/v1 yönlendirmesi ve uç noktalar (routes/health.py)
+│   │   ├── api/v1/              # /api/v1: deps.py, routes/ (health, medicines, products, documents)
 │   │   ├── core/                # config, logging, middleware, errors, request_context
 │   │   ├── db/                  # SQLAlchemy Base ve oturum yönetimi
 │   │   ├── models/              # ORM modelleri: medication.py, document.py, enums.py, mixins.py
-│   │   ├── schemas/             # Pydantic şemaları: medications, documents, health, errors
+│   │   ├── schemas/             # Pydantic: catalog (API yanıtları), medications, documents, health, errors
 │   │   ├── services/
-│   │   │   ├── medications/     # repository, belge sürümleme, normalizasyon, GTIN
+│   │   │   ├── medications/     # catalog, visibility, repository, belge sürümleme, normalizasyon, GTIN
 │   │   │   └── recognition/, barcode/, rag/   # yer tutucu
 │   │   └── main.py              # Uygulama fabrikası: create_app()
 │   ├── alembic/
@@ -445,6 +487,7 @@ medilens-ai/
 ├── design/
 │   └── reference/               # Claude Design referansları (sonraki kilometre taşında)
 ├── docs/
+│   ├── api.md                   # Salt okunur ilaç API'si
 │   ├── architecture.md
 │   └── database-schema.md       # Veritabanı şeması ve ER diyagramı
 ├── .github/workflows/ci.yml
@@ -473,15 +516,18 @@ medilens-ai/
 
 ## Mevcut Sınırlamalar
 
-- MVP özelliklerinin hiçbiri uygulanmamıştır (tanıma, barkod, ilaç bilgisi, yapay zekâ asistanı).
-- İlaç verilerine erişen API uç noktası yoktur; repository katmanı yalnızca kod içinden
-  kullanılabilir.
-- Veritabanı boştur; gerçek ilaç verisi ve KÜB/KT içe aktarma henüz yoktur.
+- MVP özelliklerinin hiçbiri uçtan uca uygulanmamıştır (tanıma, barkod tarama, ilaç bilgisi
+  ekranları, yapay zekâ asistanı). Salt okunur API bu özelliklerin altyapısıdır.
+- Veritabanı boştur; gerçek ilaç verisi ve KÜB/KT içe aktarma henüz yoktur. Bu nedenle yerel
+  API aramaları şu anda boş sonuç döndürür.
+- API'de kimlik doğrulama ve hız sınırlama yoktur; yazma uç noktası yoktur.
 - Bir resmî belge tek bir ürün varyantına bağlanır. Birden fazla etki gücünü kapsayan tek bir
   KÜB/KT, şimdilik her varyant için ayrı kayıt olarak saklanmalıdır.
 - `updated_at` ORM üzerinden yapılan güncellemelerde yenilenir; doğrudan SQL ile yapılan
   güncellemelerde açıkça ayarlanmalıdır.
-- Ad araması yalnızca normalize edilmiş tam eşleşmedir; bulanık / kısmi arama yoktur.
+- Arama, normalize edilmiş adlarda kısmi (alt dize) eşleşmedir; bulanık (fuzzy) arama, eş
+  anlamlı ve yazım hatası toleransı yoktur. `LIKE '%terim%'` sorguları indeks kullanmaz;
+  büyük veri hacminde `pg_trgm` indeksi gerekebilir.
 - Mobil uygulama yalnızca yer tutucu bir ana ekrandan oluşur; Claude Design tasarımları henüz
   uygulanmamıştır.
 - Kimlik doğrulama, kullanıcı hesapları ve hız sınırlama (rate limiting) yoktur.
@@ -496,6 +542,7 @@ medilens-ai/
 |---|----------------|-------|
 | 0 | Proje Altyapısı | ✅ Tamamlandı |
 | 1 | İlaç Veritabanı Şeması ve Migrasyonlar | ✅ Tamamlandı |
+| 2 | Salt Okunur İlaç API'si | ✅ Tamamlandı |
 | — | Claude Design arayüzlerinin uygulanması | Planlandı |
 | — | Barkodla tanıma (GS1 DataMatrix / EAN) | Planlandı |
 | — | Resmî KÜB/KT belgelerinin işlenmesi ve ilaç bilgisi ekranları | Planlandı |

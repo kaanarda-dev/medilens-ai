@@ -7,9 +7,10 @@ Business rules (such as how document versions replace each other) live in servic
 """
 
 import uuid
+from collections.abc import Collection
 
-from sqlalchemy import func, select, update
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import case, exists, func, or_, select, update
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models import (
     ActiveIngredient,
@@ -33,12 +34,22 @@ from app.schemas.medications import (
 from app.services.medications.identifiers import normalize_gtin
 from app.services.medications.normalization import normalize_name
 
-# Eager-load everything MedicationProductRead needs, avoiding N+1 lazy loads.
+# Eager-load everything a product detail view needs, avoiding N+1 lazy loads:
+# the brand (many-to-one join), ingredient links + ingredients and identifiers (IN queries).
 _PRODUCT_DETAILS = (
+    joinedload(MedicationProduct.medication),
     selectinload(MedicationProduct.active_ingredients).selectinload(
         ProductActiveIngredient.active_ingredient
     ),
     selectinload(MedicationProduct.identifiers),
+)
+
+# Deterministic variant ordering used everywhere products are listed.
+_PRODUCT_ORDER = (
+    MedicationProduct.pharmaceutical_form,
+    MedicationProduct.strength,
+    MedicationProduct.package_description.nulls_first(),
+    MedicationProduct.id,
 )
 
 
@@ -77,6 +88,66 @@ class MedicationRepository:
 
     def get_medication(self, medication_id: uuid.UUID) -> Medication | None:
         return self.session.get(Medication, medication_id)
+
+    def get_medication_with_products(self, medication_id: uuid.UUID) -> Medication | None:
+        """A medication with its variants and their ingredients, in a fixed number of queries."""
+        statement = (
+            select(Medication)
+            .where(Medication.id == medication_id)
+            .options(
+                selectinload(Medication.products)
+                .selectinload(MedicationProduct.active_ingredients)
+                .selectinload(ProductActiveIngredient.active_ingredient)
+            )
+        )
+        return self.session.scalars(statement).one_or_none()
+
+    def search_medications(
+        self, term: str | None, *, limit: int, offset: int
+    ) -> tuple[list[Medication], int]:
+        """Partial, normalized search over brand names and active ingredient names.
+
+        Returns one page of medications and the total number of matches. A medication is
+        returned at most once even if several of its ingredients match (EXISTS, not JOIN).
+        Ordering is deterministic: exact brand match, brand prefix, brand substring,
+        ingredient-only match; then brand name, manufacturer and id as tie-breakers.
+        User input is only ever bound as a parameter; LIKE wildcards in it are escaped.
+        """
+        statement = select(Medication)
+        ordering = []
+        key = normalize_name(term) if term else ""
+        if key:
+            brand_contains = Medication.normalized_brand_name.contains(key, autoescape=True)
+            ingredient_contains = (
+                exists()
+                .where(
+                    MedicationProduct.medication_id == Medication.id,
+                    ProductActiveIngredient.product_id == MedicationProduct.id,
+                    ActiveIngredient.id == ProductActiveIngredient.active_ingredient_id,
+                    ActiveIngredient.normalized_name.contains(key, autoescape=True),
+                )
+                .correlate(Medication)
+            )
+            statement = statement.where(or_(brand_contains, ingredient_contains))
+            ordering.append(
+                case(
+                    (Medication.normalized_brand_name == key, 0),
+                    (Medication.normalized_brand_name.startswith(key, autoescape=True), 1),
+                    (brand_contains, 2),
+                    else_=3,
+                )
+            )
+
+        counted = statement.with_only_columns(Medication.id).subquery()
+        total = self.session.scalar(select(func.count()).select_from(counted))
+        page = statement.order_by(
+            *ordering,
+            Medication.normalized_brand_name,
+            Medication.manufacturer.nulls_last(),
+            Medication.id,
+        )
+        items = list(self.session.scalars(page.limit(limit).offset(offset)))
+        return items, total or 0
 
     def find_medications_by_brand_name(self, brand_name: str) -> list[Medication]:
         """Exact match on the normalized brand name (case/Turkish-character insensitive)."""
@@ -126,17 +197,17 @@ class MedicationRepository:
         )
         return self.session.scalars(statement).one_or_none()
 
+    def product_exists(self, product_id: uuid.UUID) -> bool:
+        statement = select(exists().where(MedicationProduct.id == product_id))
+        return bool(self.session.scalar(statement))
+
     def list_products(self, medication_id: uuid.UUID) -> list[MedicationProduct]:
         """All variants of a medication, ordered by form and strength."""
         statement = (
             select(MedicationProduct)
             .where(MedicationProduct.medication_id == medication_id)
             .options(*_PRODUCT_DETAILS)
-            .order_by(
-                MedicationProduct.pharmaceutical_form,
-                MedicationProduct.strength,
-                MedicationProduct.package_description.nulls_first(),
-            )
+            .order_by(*_PRODUCT_ORDER)
         )
         return list(self.session.scalars(statement))
 
@@ -207,16 +278,31 @@ class OfficialDocumentRepository:
         return self.session.scalars(statement).one_or_none()
 
     def list_versions(
-        self, product_id: uuid.UUID, document_type: DocumentType | None = None
+        self,
+        product_id: uuid.UUID,
+        document_type: DocumentType | None = None,
+        *,
+        statuses: Collection[DocumentStatus] | None = None,
+        verified_only: bool = False,
     ) -> list[OfficialDocument]:
-        """All stored versions (metadata only), newest publication first."""
+        """Stored versions (metadata only), optionally filtered by status / verification.
+
+        Per document type: the current version first, then newest publication first, with
+        creation time and id as deterministic tie-breakers.
+        """
         statement = select(OfficialDocument).where(OfficialDocument.product_id == product_id)
         if document_type is not None:
             statement = statement.where(OfficialDocument.document_type == document_type)
+        if statuses is not None:
+            statement = statement.where(OfficialDocument.status.in_(list(statuses)))
+        if verified_only:
+            statement = statement.where(OfficialDocument.verified_at.is_not(None))
         statement = statement.order_by(
             OfficialDocument.document_type,
+            case((OfficialDocument.status == DocumentStatus.CURRENT, 0), else_=1),
             OfficialDocument.publication_date.desc().nulls_last(),
             OfficialDocument.created_at.desc(),
+            OfficialDocument.id,
         )
         return list(self.session.scalars(statement))
 
@@ -234,7 +320,7 @@ class OfficialDocumentRepository:
         statement = (
             select(DocumentSection)
             .where(DocumentSection.document_id == document_id)
-            .order_by(DocumentSection.section_order)
+            .order_by(DocumentSection.section_order, DocumentSection.id)
         )
         return list(self.session.scalars(statement))
 
