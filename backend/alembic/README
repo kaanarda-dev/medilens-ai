@@ -1,0 +1,4 @@
+Alembic migration environment for MediLens AI.
+
+The database URL comes from application settings (see app/core/config.py).
+See the repository README for migration commands.

@@ -1,0 +1,136 @@
+"""Environment-based application configuration.
+
+Values are read (highest priority first) from:
+1. Explicit keyword arguments (used by tests),
+2. Process environment variables,
+3. A ``.env`` file at the repository root or in ``backend/``.
+
+Secrets are never hardcoded; ``POSTGRES_PASSWORD`` (or ``DATABASE_URL``) must be provided.
+"""
+
+from enum import StrEnum
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated, Literal, Self
+
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from sqlalchemy.engine import URL, make_url
+
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
+_REPO_ROOT = _BACKEND_DIR.parent
+
+# Placeholder values shipped in .env.example. They are rejected in production.
+INSECURE_PLACEHOLDER_PASSWORDS = frozenset({"change_me", "changeme", "password", "postgres"})
+
+
+class Environment(StrEnum):
+    DEVELOPMENT = "development"
+    TEST = "test"
+    PRODUCTION = "production"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        # Later files take priority: backend/.env overrides the repository root .env.
+        env_file=(_REPO_ROOT / ".env", _BACKEND_DIR / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # --- Application -------------------------------------------------------
+    app_name: str = "MediLens AI API"
+    service_name: str = "medilens-api"
+    app_version: str = "0.1.0"
+    app_env: Environment = Environment.DEVELOPMENT
+
+    # --- Logging -------------------------------------------------------------
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    log_format: Literal["json", "console"] = "json"
+
+    # --- API -----------------------------------------------------------------
+    api_v1_prefix: str = "/api/v1"
+    # None = automatic: enabled outside production, disabled in production.
+    api_docs_enabled: bool | None = None
+    # Comma-separated list in the environment, e.g. "http://localhost:8081,http://localhost:19006".
+    cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
+
+    # --- Database ------------------------------------------------------------
+    # Full SQLAlchemy URL. When set, it takes precedence over the POSTGRES_* values.
+    database_url: SecretStr | None = None
+    postgres_host: str = "127.0.0.1"
+    postgres_port: int = Field(default=5432, ge=1, le=65535)
+    postgres_user: str = "medilens"
+    postgres_password: SecretStr | None = None
+    postgres_db: str = "medilens"
+    db_pool_size: int = Field(default=5, ge=1)
+    db_max_overflow: int = Field(default=10, ge=0)
+    db_connect_timeout: int = Field(default=5, ge=1, description="Seconds")
+
+    @field_validator("database_url", "postgres_password", "api_docs_enabled", mode="before")
+    @classmethod
+    def _empty_string_as_unset(cls, value: object) -> object:
+        # Allows "DATABASE_URL=" in .env files / compose to mean "not configured".
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _normalize_log_level(cls, value: object) -> object:
+        return value.upper() if isinstance(value, str) else value
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [origin.strip().rstrip("/") for origin in value.split(",") if origin.strip()]
+        return value
+
+    @model_validator(mode="after")
+    def _validate_settings(self) -> Self:
+        if self.database_url is None and self.postgres_password is None:
+            raise ValueError("Either DATABASE_URL or POSTGRES_PASSWORD must be set.")
+
+        if self.is_production:
+            if "*" in self.cors_origins:
+                raise ValueError("Wildcard CORS origin '*' is not allowed in production.")
+            if (
+                self.postgres_password is not None
+                and self.postgres_password.get_secret_value().lower()
+                in INSECURE_PLACEHOLDER_PASSWORDS
+            ):
+                raise ValueError("A placeholder POSTGRES_PASSWORD is not allowed in production.")
+        return self
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env is Environment.PRODUCTION
+
+    @property
+    def docs_enabled(self) -> bool:
+        if self.api_docs_enabled is not None:
+            return self.api_docs_enabled
+        return not self.is_production
+
+    @property
+    def sqlalchemy_database_url(self) -> URL:
+        """Database URL built safely (credentials are escaped by SQLAlchemy)."""
+        if self.database_url is not None:
+            return make_url(self.database_url.get_secret_value())
+        assert self.postgres_password is not None  # guaranteed by _validate_settings
+        return URL.create(
+            drivername="postgresql+psycopg",
+            username=self.postgres_user,
+            password=self.postgres_password.get_secret_value(),
+            host=self.postgres_host,
+            port=self.postgres_port,
+            database=self.postgres_db,
+        )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return the process-wide settings instance (loaded once)."""
+    return Settings()

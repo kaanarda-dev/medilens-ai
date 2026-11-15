@@ -1,0 +1,69 @@
+# MediLens AI — local development stack (FastAPI backend + PostgreSQL).
+# The Expo mobile app runs outside Docker (see README).
+#
+# Usage:
+#   cp .env.example .env        # then edit values
+#   docker compose up -d --build
+#
+# All credentials come from .env (never committed).
+
+name: medilens
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-medilens}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set (copy .env.example to .env)}
+      POSTGRES_DB: ${POSTGRES_DB:-medilens}
+    ports:
+      # Bound to localhost only; the host port is also what a locally run backend connects to.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # PostgreSQL 18+ images store data under /var/lib/postgresql/<major>/docker.
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  api:
+    build:
+      context: ./backend
+    image: medilens-api:dev
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      # Inside the Compose network the database is always reachable at db:5432.
+      DATABASE_URL: ""
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-medilens}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set (copy .env.example to .env)}
+      POSTGRES_DB: ${POSTGRES_DB:-medilens}
+    ports:
+      # Exposed on all interfaces so a phone running Expo Go on the same network can reach it.
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3).status == 200 else 1)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  postgres_data:
