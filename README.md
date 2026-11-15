@@ -6,8 +6,10 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 > **Önemli:** MediLens AI bir **ilaç bilgilendirme** uygulamasıdır. Tanı koymaz, tedavi
 > önermez ve hekim ya da eczacı görüşünün yerine geçmez.
 
-> **Proje durumu:** Kilometre Taşı 0 (Proje Altyapısı) tamamlandı. Şu anda yalnızca teknik
-> altyapı mevcuttur; aşağıda listelenen MVP özelliklerinin **hiçbiri henüz uygulanmamıştır**.
+> **Proje durumu:** Kilometre Taşı 0 (Proje Altyapısı) ve Kilometre Taşı 1 (İlaç Veritabanı
+> Şeması ve Migrasyonlar) tamamlandı. Teknik altyapı ve ilaç veritabanı şeması mevcuttur;
+> aşağıda listelenen MVP özelliklerinin **hiçbiri henüz uygulanmamıştır** ve veritabanında
+> gerçek ilaç verisi yoktur.
 
 ---
 
@@ -18,6 +20,7 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 - [Mimari](#mimari)
 - [Kurulum Gereksinimleri](#kurulum-gereksinimleri)
 - [Yerel Geliştirme Ortamı Kurulumu](#yerel-geliştirme-ortamı-kurulumu)
+- [Veritabanı](#veritabanı)
 - [Docker Talimatları](#docker-talimatları)
 - [Backend'i Başlatma (Docker Olmadan)](#backendi-başlatma-docker-olmadan)
 - [Expo Uygulamasını Başlatma](#expo-uygulamasını-başlatma)
@@ -91,10 +94,11 @@ Proje, **modüler monolit** olarak tasarlanmış bir monorepodur. Mikroservis ku
 - **`backend/app/core`** — Yapılandırma (ortam değişkenleri), yapılandırılmış loglama,
   istek kimliği (request ID) ara katmanı ve merkezî hata yönetimi.
 - **`backend/app/db`** — SQLAlchemy engine, oturum (session) yönetimi ve ortak `Base` sınıfı.
-- **`backend/app/models`, `backend/app/schemas`** — ORM modelleri (henüz tablo yok) ve
-  Pydantic şemaları.
-- **`backend/app/services/*`** — İş yeteneklerine göre ayrılmış modüller (`medications`,
-  `recognition`, `barcode`, `rag`). Şu anda yalnızca boş yer tutuculardır.
+- **`backend/app/models`** — İlaç kataloğu ve resmî belge ORM modelleri (SQLAlchemy 2.x).
+- **`backend/app/schemas`** — Pydantic v2 şemaları (Create / Update / Read).
+- **`backend/app/services/*`** — İş yeteneklerine göre ayrılmış modüller. `medications`
+  modülü repository katmanını, belge sürümleme kuralını, ad normalizasyonunu ve GTIN
+  doğrulamasını içerir. `recognition`, `barcode` ve `rag` henüz boş yer tutuculardır.
 - **`apps/mobile`** — Expo uygulaması. Docker dışında çalıştırılır.
 
 Ayrıntılar için: [docs/architecture.md](docs/architecture.md).
@@ -124,6 +128,74 @@ cp .env.example .env
 değeri yalnızca yerel geliştirme içindir; `APP_ENV=production` iken uygulama bu değerle
 **başlamayı reddeder**.
 
+## Veritabanı
+
+Türkiye ilaç pazarı için normalize edilmiş, genişletilebilir bir ilaç bilgi şeması
+PostgreSQL üzerinde kuruludur. Ayrıntılı açıklama ve Mermaid ER diyagramı:
+**[docs/database-schema.md](docs/database-schema.md)**.
+
+> Şemada hasta verisi veya kullanıcı ilaç geçmişi yoktur. Veritabanı şu anda **boştur**;
+> gerçek ilaç verisi içe aktarma sonraki aşamalara bırakılmıştır.
+
+### Kavramlar
+
+- **İlaç markası** (`medications`): Ticari ad ve üretici — ör. "Kurgulin" (kurgusal).
+- **Ürün varyantı** (`medication_products`): Markanın belirli etki gücü + farmasötik form +
+  ambalaj kombinasyonu — ör. "Kurgulin 500 mg film kaplı tablet". Barkodlar ve resmî
+  belgeler varyanta bağlıdır.
+- **Etkin madde** (`active_ingredients`): Birçok üründe kullanılabilen madde kaydı.
+- **Resmî belge sürümü** (`official_documents`): Bir varyantın KÜB veya KT belgesinin tek
+  bir sürümü. Yeni sürümler yeni satır olarak eklenir; eski sürümler silinmez.
+
+### Varlık İlişkileri
+
+```text
+medications 1──* medication_products 1──* product_active_ingredients *──1 active_ingredients
+                         │
+                         ├──* product_identifiers   (GTIN)
+                         └──* official_documents 1──* document_sections
+```
+
+### Tablolar
+
+| Tablo | İçerik |
+|-------|--------|
+| `active_ingredients` | Etkin maddeler; normalize edilmiş ad benzersizdir |
+| `medications` | Marka / ürün ailesi ve üretici |
+| `medication_products` | Ürün varyantı: resmî etki gücü metni (olduğu gibi), farmasötik form, ambalaj, durum |
+| `product_active_ingredients` | Varyant–etkin madde bağlantısı; isteğe bağlı miktar, birim ve miktarın dayanağı (ör. "5 ml") |
+| `product_identifiers` | GTIN (14 haneye normalize edilmiş, global olarak benzersiz) |
+| `official_documents` | KÜB/KT belge sürümleri: kaynak URL, sürüm, yayım tarihi, indirme ve doğrulama zamanı, SHA-256, durum |
+| `document_sections` | Belge sürümlerinin sıralı bölümleri (ileride RAG için) |
+
+### Veri Bütünlüğü Kuralları
+
+- Ürünleri olan bir marka, resmî belgesi olan bir ürün ve bir ürünün kullandığı etkin madde
+  **silinemez** (`ON DELETE RESTRICT`). Böylece belge geçmişi hiçbir silme işleminin yan
+  etkisi olarak kaybolamaz.
+- Bir ürün silindiğinde yalnızca ona ait etkin madde bağlantıları ve tanımlayıcılar silinir;
+  bir belge silindiğinde yalnızca bölümleri silinir.
+- Aynı GTIN iki kez eklenemez; GTIN kontrol basamağı doğrulanır.
+- Ürün + belge türü başına en fazla bir `current` belge olabilir ve yalnızca doğrulanmış
+  (`verified_at` dolu) belgeler `current` olabilir.
+- Aynı belge sürüm etiketi veya aynı dosya (checksum) aynı ürün için ikinci kez saklanamaz.
+- Durum ve belge türü değerleri `CHECK` kısıtlarıyla sınırlıdır; zaman damgaları UTC ve
+  saat dilimi bilgilidir.
+
+### Migrasyon Komutları
+
+`backend/` dizininde (sanal ortam etkinken):
+
+```bash
+alembic upgrade head        # Migrasyonları uygula (0001_initial_medication_schema)
+alembic current             # Mevcut sürüm
+alembic check               # Modeller ve veritabanı uyumlu mu?
+alembic downgrade -1        # Son migrasyonu geri al (TÜM ilaç tablolarını siler)
+alembic revision --autogenerate --rev-id 0002 -m "kisa aciklama"   # Yeni migrasyon
+```
+
+Docker ile: `docker compose run --rm api alembic upgrade head`
+
 ## Docker Talimatları
 
 Docker Compose; **PostgreSQL** (`db`) ve **FastAPI backend** (`api`) servislerini çalıştırır.
@@ -139,7 +211,7 @@ docker compose ps
 # Loglar
 docker compose logs -f api
 
-# Veritabanı migrasyonlarını çalıştır (şimdilik migrasyon yok; komut hazır)
+# Veritabanı migrasyonlarını çalıştır (ilk kurulumda gereklidir)
 docker compose run --rm api alembic upgrade head
 
 # Durdur (veriler korunur)
@@ -181,7 +253,7 @@ python -m venv .venv
 # macOS/Linux:  source .venv/bin/activate
 pip install -e ".[dev]"
 
-# 3) Migrasyonlar (şimdilik migrasyon yok)
+# 3) Migrasyonlar
 alembic upgrade head
 
 # 4) Sunucuyu başlatın
@@ -272,13 +344,21 @@ Her yanıtta bir `X-Request-ID` başlığı bulunur; aynı kimlik loglarda da ye
 Backend (`backend/` dizininde, sanal ortam etkinken):
 
 ```bash
-pytest                    # Birim testleri (PostgreSQL gerekmez; SQLite bellek içi kullanılır)
+pytest                    # Birim testleri (PostgreSQL gerekmez)
 ruff check .              # Lint
 ruff format --check .     # Biçim kontrolü (düzeltmek için: ruff format .)
 ```
 
-PostgreSQL entegrasyon testleri `TEST_DATABASE_URL` tanımlıysa aynı `pytest` çalıştırmasına
-dahil edilir; tanımlı değilse atlanır:
+Birim testleri veritabanı gerektirmez (sağlık uç noktası testleri bellek içi SQLite engine
+kullanır; şema, kısıt ve migrasyon testleri SQLite ile **çalıştırılmaz**).
+
+PostgreSQL entegrasyon testleri (`tests/integration/`) `TEST_DATABASE_URL` tanımlıysa aynı
+`pytest` çalıştırmasına dahil edilir; tanımlı değilse atlanır. Testler bu adresteki
+sunucuda **benzersiz adlı geçici veritabanları** oluşturur (`medilens_test_*`), Alembic ile
+migrasyonları uygular, her testi geri alınan bir işlem içinde çalıştırır ve sonunda geçici
+veritabanlarını siler. Bu nedenle URL'deki kullanıcının `CREATE DATABASE` yetkisi olmalıdır
+(Docker Compose'daki `medilens` kullanıcısında vardır). Geliştirme veritabanınızdaki verilere
+dokunulmaz.
 
 ```bash
 docker compose up -d db
@@ -300,9 +380,20 @@ Docker:
 docker compose config --quiet   # Compose dosyasını doğrular (.env gerekir)
 ```
 
-Test kapsamı: uygulama başlatma/kapatma, sağlık ve hazırlık uç noktaları (veritabanı erişilebilir
-ve erişilemez durumlar), yapılandırma yükleme ve doğrulama, hata yanıtları (404, 405, 422, 500),
-CORS, istek kimliği ve yapılandırılmış loglama.
+Test kapsamı:
+
+- **Altyapı:** uygulama başlatma/kapatma, sağlık ve hazırlık uç noktaları (veritabanı
+  erişilebilir ve erişilemez durumlar), yapılandırma, hata yanıtları (404, 405, 422, 500),
+  CORS, istek kimliği ve yapılandırılmış loglama.
+- **İlaç veritabanı (PostgreSQL):** model oluşturma, ilişkiler, benzersizlik kısıtları,
+  yabancı anahtarlar ve silme kuralları, `CHECK` kısıtları (ihlaller kısıt adıyla doğrulanır),
+  çoklu varyant ve çoklu etkin madde, tekrarlanan GTIN reddi, belge sürümlerinin korunması,
+  bölüm sıralaması, repository sorguları, migrasyon `upgrade → downgrade → upgrade` döngüsü
+  ve modeller ile migrasyonlar arasında fark olmaması.
+- **Birim:** Türkçe duyarlı ad normalizasyonu, GTIN doğrulama, Pydantic şemaları.
+
+Testlerde kullanılan ilaç kayıtları `tests/fixtures/fictional_catalog.py` içinde bulunur ve
+**tamamen kurgusaldır**.
 
 ## Sürekli Entegrasyon (CI)
 
@@ -311,7 +402,7 @@ request'te çalışır:
 
 1. **backend** — Ruff lint ve format kontrolü, PostgreSQL servis konteyneriyle
    `alembic upgrade head` + `alembic check`, ardından tek bir `pytest` çalıştırması
-   (birim + entegrasyon testleri).
+   (birim + PostgreSQL entegrasyon testleri; geçici test veritabanlarıyla).
 2. **mobile** — `npm ci` ve TypeScript doğrulaması.
 3. **docker** — `docker compose config` doğrulaması ve backend imajının derlenmesi.
 
@@ -337,19 +428,25 @@ medilens-ai/
 │   │   ├── api/v1/              # /api/v1 yönlendirmesi ve uç noktalar (routes/health.py)
 │   │   ├── core/                # config, logging, middleware, errors, request_context
 │   │   ├── db/                  # SQLAlchemy Base ve oturum yönetimi
-│   │   ├── models/              # ORM modelleri (henüz yok)
-│   │   ├── schemas/             # Pydantic şemaları (health, errors)
-│   │   ├── services/            # medications, recognition, barcode, rag (yer tutucu)
+│   │   ├── models/              # ORM modelleri: medication.py, document.py, enums.py, mixins.py
+│   │   ├── schemas/             # Pydantic şemaları: medications, documents, health, errors
+│   │   ├── services/
+│   │   │   ├── medications/     # repository, belge sürümleme, normalizasyon, GTIN
+│   │   │   └── recognition/, barcode/, rag/   # yer tutucu
 │   │   └── main.py              # Uygulama fabrikası: create_app()
-│   ├── alembic/                 # Migrasyon ortamı (versions/ henüz boş)
+│   ├── alembic/
+│   │   └── versions/            # 0001_initial_medication_schema.py
 │   ├── alembic.ini
-│   ├── tests/                   # Pytest testleri (integration/ PostgreSQL gerektirir)
+│   ├── tests/
+│   │   ├── fixtures/            # Kurgusal test verileri
+│   │   └── integration/         # PostgreSQL entegrasyon ve migrasyon testleri
 │   ├── Dockerfile
 │   └── pyproject.toml           # Bağımlılıklar + Ruff + Pytest yapılandırması
 ├── design/
 │   └── reference/               # Claude Design referansları (sonraki kilometre taşında)
 ├── docs/
-│   └── architecture.md
+│   ├── architecture.md
+│   └── database-schema.md       # Veritabanı şeması ve ER diyagramı
 ├── .github/workflows/ci.yml
 ├── docker-compose.yml
 ├── .env.example
@@ -377,7 +474,14 @@ medilens-ai/
 ## Mevcut Sınırlamalar
 
 - MVP özelliklerinin hiçbiri uygulanmamıştır (tanıma, barkod, ilaç bilgisi, yapay zekâ asistanı).
-- Veritabanı şeması ve migrasyon yoktur; `alembic/versions/` boştur.
+- İlaç verilerine erişen API uç noktası yoktur; repository katmanı yalnızca kod içinden
+  kullanılabilir.
+- Veritabanı boştur; gerçek ilaç verisi ve KÜB/KT içe aktarma henüz yoktur.
+- Bir resmî belge tek bir ürün varyantına bağlanır. Birden fazla etki gücünü kapsayan tek bir
+  KÜB/KT, şimdilik her varyant için ayrı kayıt olarak saklanmalıdır.
+- `updated_at` ORM üzerinden yapılan güncellemelerde yenilenir; doğrudan SQL ile yapılan
+  güncellemelerde açıkça ayarlanmalıdır.
+- Ad araması yalnızca normalize edilmiş tam eşleşmedir; bulanık / kısmi arama yoktur.
 - Mobil uygulama yalnızca yer tutucu bir ana ekrandan oluşur; Claude Design tasarımları henüz
   uygulanmamıştır.
 - Kimlik doğrulama, kullanıcı hesapları ve hız sınırlama (rate limiting) yoktur.
@@ -391,11 +495,11 @@ medilens-ai/
 | # | Kilometre taşı | Durum |
 |---|----------------|-------|
 | 0 | Proje Altyapısı | ✅ Tamamlandı |
-| 1 | İlaç Veritabanı Şeması ve Migrasyonlar | Sıradaki |
+| 1 | İlaç Veritabanı Şeması ve Migrasyonlar | ✅ Tamamlandı |
 | — | Claude Design arayüzlerinin uygulanması | Planlandı |
 | — | Barkodla tanıma (GS1 DataMatrix / EAN) | Planlandı |
 | — | Resmî KÜB/KT belgelerinin işlenmesi ve ilaç bilgisi ekranları | Planlandı |
 | — | Fotoğrafla ilaç tanıma | Planlandı |
 | — | RAG tabanlı yapay zekâ ilaç asistanı | Planlandı |
 
-1. kilometre taşından sonraki sıralama kesinleşmemiştir.
+Sonraki kilometre taşlarının sıralaması kesinleşmemiştir.

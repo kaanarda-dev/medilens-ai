@@ -1,6 +1,7 @@
 # Mimari Notları
 
-Bu belge, Kilometre Taşı 0 itibarıyla **mevcut** altyapıyı açıklar.
+Bu belge, Kilometre Taşı 1 itibarıyla **mevcut** altyapıyı açıklar. Veritabanı şemasının
+ayrıntıları için: [database-schema.md](database-schema.md).
 
 ## Genel Yaklaşım
 
@@ -25,7 +26,7 @@ RequestContextMiddleware  istek kimliği, erişim logu, yakalanmamış istisna �
 Exception handlers        HTTPException / doğrulama hataları → ortak hata zarfı
   │
   ▼
-api/v1 router  ──▶  (gelecekte) services/*  ──▶  db (SQLAlchemy Session)  ──▶  PostgreSQL
+api/v1 router  ──▶  (gelecekte) services/*  ──▶  repository  ──▶  db (Session)  ──▶  PostgreSQL
 ```
 
 ### Uygulama Fabrikası
@@ -52,10 +53,17 @@ olarak kapatılması).
 
 - Sürücü: `psycopg` 3 (`postgresql+psycopg`).
 - `pool_pre_ping=True` ve bağlantı zaman aşımı (`DB_CONNECT_TIMEOUT`) etkindir.
+- PostgreSQL oturum saat dilimi UTC'ye ayarlanır; `timestamptz` değerleri UTC olarak döner.
 - `get_db` bağımlılığı istek başına bir `Session` açar, hata durumunda geri alır ve her
   durumda kapatır.
 - `Base` (`app/db/base.py`), Alembic migrasyonlarında belirleyici kısıt adları için bir
-  adlandırma kuralı (naming convention) içerir. Henüz tablo tanımlı değildir.
+  adlandırma kuralı (naming convention) içerir; çok sütunlu kısıtların adlarında tüm sütun
+  adları yer alır.
+- İlaç kataloğu ve resmî belge tabloları `app/models/` altında tanımlıdır. Repository
+  katmanı (`app/services/medications/repository.py`) `flush` yapar ancak `commit` yapmaz;
+  işlem sınırını çağıran belirler. Kurallar (ör. belge sürümleme) servis fonksiyonlarındadır.
+- Migrasyon dosyaları sıralı kimlik kullanır (`0001_...`) ve oluşturulduklarında Ruff ile
+  otomatik biçimlenir.
 - Alembic, bağlantı URL'sini uygulama ayarlarından alır; `alembic.ini` içinde kimlik bilgisi
   bulunmaz.
 

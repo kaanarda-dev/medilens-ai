@@ -14,13 +14,19 @@ from app.models import Base
 
 config = context.config
 
-if config.config_file_name is not None:
+# Programmatic callers (e.g. migration tests) can skip logging setup, which would
+# otherwise reconfigure the caller's loggers.
+if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata
 
 
 def _database_url() -> str:
+    # Programmatic override (e.g. tests targeting a disposable database).
+    override = config.attributes.get("database_url")
+    if override:
+        return str(override)
     # render_as_string keeps the password; it is only passed to the engine, never logged.
     return get_settings().sqlalchemy_database_url.render_as_string(hide_password=False)
 
@@ -49,6 +55,7 @@ def run_migrations_online() -> None:
             connection=connection,
             target_metadata=target_metadata,
             compare_type=True,
+            compare_server_default=True,
         )
         with context.begin_transaction():
             context.run_migrations()

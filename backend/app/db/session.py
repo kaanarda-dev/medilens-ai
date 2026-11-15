@@ -26,7 +26,11 @@ def create_db_engine(settings: Settings) -> Engine:
         options.update(
             pool_size=settings.db_pool_size,
             max_overflow=settings.db_max_overflow,
-            connect_args={"connect_timeout": settings.db_connect_timeout},
+            connect_args={
+                "connect_timeout": settings.db_connect_timeout,
+                # Session time zone UTC: timestamptz values are returned as UTC datetimes.
+                "options": "-c timezone=UTC",
+            },
         )
     return create_engine(url, **options)
 

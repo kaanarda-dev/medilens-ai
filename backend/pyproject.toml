@@ -33,7 +33,6 @@ include = ["app*"]
 [tool.ruff]
 target-version = "py312"
 line-length = 100
-extend-exclude = ["alembic/versions"]
 
 [tool.ruff.lint]
 select = [
@@ -47,6 +46,8 @@ select = [
     "C4",  # flake8-comprehensions
     "RUF", # ruff-specific rules
 ]
+# Turkish dotless/dotted I are legitimate letters in this Turkish-language project.
+allowed-confusables = ["ı", "İ"]
 
 [tool.ruff.lint.flake8-bugbear]
 # FastAPI dependency injection uses calls in argument defaults.

@@ -1,0 +1,225 @@
+# Veritabanı Şeması
+
+Bu belge, Kilometre Taşı 1 ile eklenen ilaç bilgi veritabanını açıklar. Şema PostgreSQL
+üzerinde çalışır ve ilk Alembic migrasyonu `0001_initial_medication_schema` ile oluşturulur.
+
+> Veritabanında **hasta verisi, kullanıcı ilaç geçmişi veya tıbbi görüntü yoktur.** Şema
+> yalnızca ilaç ürünlerini ve resmî bilgi belgelerini modellemektedir. Şu anda içinde
+> gerçek ilaç verisi bulunmamaktadır.
+
+## Temel Kavramlar
+
+| Kavram | Tablo | Açıklama | Örnek (kurgusal) |
+|--------|-------|----------|------------------|
+| **İlaç markası / ürün ailesi** | `medications` | Ticari ad ve (biliniyorsa) üretici. Tek başına doz veya form içermez. | "Kurgulin" |
+| **Ürün varyantı** | `medication_products` | Bir markanın piyasadaki belirli bir hâli: **etki gücü (strength) + farmasötik form + ambalaj**. Barkod ve resmî belgeler varyanta bağlanır. | "Kurgulin 500 mg film kaplı tablet, 20 tablet" |
+| **Etkin madde** | `active_ingredients` | Birden çok üründe kullanılabilen, yeniden kullanılabilir madde kaydı. | "Fiktivol" |
+| **Ürün–etkin madde bağlantısı** | `product_active_ingredients` | Bir varyantın hangi etkin maddeleri hangi miktarda içerdiği. Kombinasyon ürünlerde birden fazla satır olur. | Demokombin: Demozin 200 mg + Örnekamid 50 mg |
+| **Ürün tanımlayıcısı** | `product_identifiers` | Varyanta ait GS1 GTIN barkod numarası. | `02000000000008` |
+| **Resmî belge sürümü** | `official_documents` | Bir varyantın KÜB veya KT belgesinin **tek bir sürümü**. Yeni sürüm yeni satır olarak eklenir; eski sürüm silinmez, `superseded` olarak işaretlenir. | Kurgulin 500 mg KÜB, sürüm 2 |
+| **Belge bölümü** | `document_sections` | Bir belge sürümünün sıralı metin bölümleri. İleride RAG (bilgi erişimi) için kullanılacak. | "4.2 Pozoloji ve uygulama şekli" |
+
+**Etki gücü (strength) neden metin?** Resmî etki gücü ifadeleri her zaman tek bir sayı ve
+birimden oluşmaz (ör. `200 mg/5 ml`, `250 mg + 125 mg`, `%2`). Bu nedenle resmî ifade
+`medication_products.strength` alanında **değiştirilmeden** saklanır; yapılandırılmış
+miktarlar ise ayrıca `product_active_ingredients` tablosunda (`amount`, `unit`,
+`concentration_basis`) tutulur ve isteğe bağlıdır.
+
+## ER Diyagramı
+
+```mermaid
+erDiagram
+    medications ||--o{ medication_products : "varyantları (RESTRICT)"
+    medication_products ||--o{ product_active_ingredients : "içerir (CASCADE)"
+    active_ingredients ||--o{ product_active_ingredients : "kullanılır (RESTRICT)"
+    medication_products ||--o{ product_identifiers : "tanımlanır (CASCADE)"
+    medication_products ||--o{ official_documents : "belge sürümleri (RESTRICT)"
+    official_documents ||--o{ document_sections : "bölümler (CASCADE)"
+
+    medications {
+        uuid id PK
+        varchar brand_name
+        varchar normalized_brand_name "arama anahtarı"
+        varchar manufacturer "nullable"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    medication_products {
+        uuid id PK
+        uuid medication_id FK
+        varchar strength "resmî ifade, olduğu gibi"
+        varchar pharmaceutical_form
+        varchar package_description "nullable"
+        varchar status "active | suspended | discontinued"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    active_ingredients {
+        uuid id PK
+        varchar name
+        varchar normalized_name UK "arama anahtarı"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    product_active_ingredients {
+        uuid product_id PK, FK
+        uuid active_ingredient_id PK, FK
+        numeric amount "nullable, > 0"
+        varchar unit "nullable"
+        varchar concentration_basis "nullable"
+    }
+    product_identifiers {
+        uuid id PK
+        uuid product_id FK
+        varchar identifier_type "gtin"
+        varchar identifier_value "GTIN-14"
+        timestamptz created_at
+    }
+    official_documents {
+        uuid id PK
+        uuid product_id FK
+        varchar document_type "KUB | KT"
+        varchar title
+        varchar source_url "http(s)"
+        varchar document_version "nullable"
+        date publication_date "nullable"
+        timestamptz retrieved_at "nullable"
+        timestamptz verified_at "nullable"
+        varchar checksum "nullable, SHA-256"
+        varchar status "draft | current | superseded | withdrawn"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    document_sections {
+        uuid id PK
+        uuid document_id FK
+        varchar section_key
+        varchar heading
+        text content
+        int page_number "nullable"
+        int section_order
+    }
+```
+
+## Tablolar
+
+### `active_ingredients`
+Etkin maddeler. `normalized_name` benzersizdir; böylece "PARASETAMOL" ve "Parasetamol"
+aynı kayıt olarak kabul edilir.
+
+### `medications`
+Marka / ürün ailesi. Aynı marka adı farklı üreticilerde bulunabilir; bu nedenle benzersizlik
+`(normalized_brand_name, manufacturer)` çifti üzerindedir. Üretici bilinmiyorsa (`NULL`)
+de aynı marka iki kez eklenemez (`NULLS NOT DISTINCT`).
+
+### `medication_products`
+Ürün varyantları. `(medication_id, strength, pharmaceutical_form, package_description)`
+benzersizdir; farklı etki gücü, form veya ambalaj ayrı varyanttır.
+
+### `product_active_ingredients`
+Varyant–etkin madde ara tablosu. Birleşik birincil anahtar `(product_id, active_ingredient_id)`
+aynı maddenin bir üründe iki kez yer almasını engeller. `amount` ve `unit` ya birlikte
+doludur ya da birlikte boştur.
+
+### `product_identifiers`
+Şimdilik yalnızca `gtin` türü desteklenir. GTIN-8/12/13/14 girdileri, kontrol basamağı
+doğrulandıktan sonra **14 haneye** (GTIN-14) tamamlanarak saklanır; böylece EAN-13
+`8699...` ile GTIN-14 `08699...` aynı değer olur. `(identifier_type, identifier_value)`
+benzersizdir: bir GTIN yalnızca tek bir ürüne ait olabilir. GS1 DataMatrix içindeki seri
+numarası, parti/lot numarası ve son kullanma tarihi **saklanmaz**.
+
+### `official_documents`
+KÜB (Kısa Ürün Bilgisi) ve KT (Kullanma Talimatı) belge sürümleri.
+
+- `publication_date`: Yayımcının belge için belirttiği tarih.
+- `retrieved_at`: Sistemimizin belgeyi indirdiği zaman.
+- `verified_at`: Saklanan içeriğin resmî kaynakla en son karşılaştırıldığı zaman.
+
+Bu üç tarih birbirinden bağımsızdır ve aynı olduğu varsayılmaz.
+
+Durumlar: `draft` (doğrulanmamış), `current` (yürürlükteki doğrulanmış sürüm),
+`superseded` (yerini yeni sürüme bırakmış), `withdrawn` (geçersiz).
+
+### `document_sections`
+Belge sürümünün bölümleri. `section_order` ve `section_key` her belge içinde benzersizdir.
+Embedding (vektör) sütunu **yoktur**; pgvector bu aşamada etkinleştirilmemiştir.
+
+## Belge Sürümlerinin Korunması
+
+1. Bir belgenin yeni sürümü **her zaman yeni bir satır** olarak eklenir; mevcut satırlar
+   üzerine yazılmaz.
+2. Yeni sürüm `current` olarak eklenirken, aynı ürün ve belge türündeki önceki `current`
+   sürüm otomatik olarak `superseded` yapılır
+   (`app/services/medications/documents.py::add_document_version`).
+3. Veritabanı, ürün + belge türü başına **en fazla bir** `current` sürüme izin verir
+   (kısmi benzersiz indeks `uq_official_documents_one_current`).
+4. Yalnızca doğrulanmış (`verified_at` dolu) bir belge `current` olabilir.
+5. Aynı sürüm etiketi veya aynı dosya (SHA-256 `checksum`) aynı ürün ve belge türü için
+   ikinci kez saklanamaz.
+6. Belge sürümleri bulunan bir ürün silinemez; ürünleri bulunan bir ilaç markası silinemez.
+
+## Veri Bütünlüğü Kuralları
+
+| Kural | Uygulama |
+|-------|----------|
+| Marka silme | Ürünleri varsa **engellenir** (`ON DELETE RESTRICT`) |
+| Ürün silme | Resmî belgesi varsa **engellenir**; belgesi yoksa etkin madde bağlantıları ve tanımlayıcıları birlikte silinir (`CASCADE`) |
+| Etkin madde silme | Herhangi bir ürün kullanıyorsa **engellenir** |
+| Belge silme | Yalnızca açık bir işlemle; bölümleri birlikte silinir (`CASCADE`) |
+| Durum değerleri | `CHECK` kısıtlarıyla sınırlı (yerel PostgreSQL ENUM yerine `VARCHAR + CHECK`; yeni değer eklemek basit bir kısıt değişikliğidir) |
+| Boş metinler | Ad, marka, etki gücü, form, başlık ve bölüm anahtarı boş olamaz |
+| GTIN biçimi | Veritabanında 14 hane (`CHECK`); kontrol basamağı uygulama katmanında doğrulanır |
+| URL | `source_url` yalnızca `http://` veya `https://` olabilir |
+| Checksum | Küçük harfli 64 karakterlik SHA-256 onaltılık değer |
+| Zaman damgaları | `TIMESTAMP WITH TIME ZONE`; bağlantı oturumu UTC'ye ayarlıdır |
+| Kimlikler | UUID; uygulamada üretilir, düz SQL eklemeleri için `gen_random_uuid()` varsayılanı vardır |
+
+Kısıt adları sabittir (ör. `fk_official_documents_product_id_medication_products`) ve
+entegrasyon testleri ihlalleri bu adlarla doğrular.
+
+## Uygulama Katmanları
+
+| Katman | Dosya | Görev |
+|--------|-------|-------|
+| ORM modelleri | `app/models/medication.py`, `app/models/document.py` | Tablolar, ilişkiler, kısıtlar |
+| Pydantic şemaları | `app/schemas/medications.py`, `app/schemas/documents.py` | Create / Update / Read modelleri; iç arama anahtarları dışarı verilmez |
+| Repository | `app/services/medications/repository.py` | Veritabanı erişimi (`flush` yapar, `commit` yapmaz) |
+| Kurallar | `app/services/medications/documents.py` | Belge sürümleme |
+| Yardımcılar | `app/services/medications/normalization.py`, `identifiers.py` | Türkçe duyarlı ad normalizasyonu, GTIN doğrulama |
+
+Henüz bu verileri sunan bir **API uç noktası yoktur.**
+
+## Test Verileri
+
+`backend/tests/fixtures/fictional_catalog.py` yalnızca testlerde kullanılan,
+**açıkça kurgusal** kayıtlar içerir: birden fazla varyantı olan bir marka, birden fazla
+etkin maddeli bir ürün, GTIN'li bir ürün, birden çok KÜB sürümü olan bir ürün ve belge
+bölümleri. GTIN'ler GS1'in açık ticarette kullanılmayan `20` önekini, URL'ler ayrılmış
+`.invalid` alan adını kullanır. Bu veriler uygulama tarafından hiçbir zaman yüklenmez ve
+yalnızca geri alınan test işlemlerinde, geçici test veritabanlarında bulunur.
+
+**Gelecekteki test senaryosu — Enfluvir:** Enfluvir, ileride doğrulanmış resmî kaynaklarla
+uçtan uca bir test senaryosu olarak ele alınabilir. Doğrulanmış kaynak olmadan hiçbir tıbbi
+verisi (etkin madde, doz, GTIN, belge içeriği) veritabanına veya test verilerine
+**eklenmemiştir.**
+
+## Migrasyon Komutları
+
+`backend/` dizininde (sanal ortam etkinken):
+
+```bash
+alembic upgrade head        # Tüm migrasyonları uygula
+alembic current             # Veritabanının mevcut sürümü
+alembic history             # Migrasyon geçmişi
+alembic check               # Modeller ile veritabanı arasında fark var mı?
+alembic downgrade -1        # Son migrasyonu geri al (geliştirme veritabanında dikkatle)
+alembic upgrade head --sql  # Bağlantı olmadan SQL betiği üret
+
+# Yeni migrasyon (sıralı kimlik, Ruff ile otomatik biçimlenir):
+alembic revision --autogenerate --rev-id 0002 -m "kisa aciklama"
+```
+
+Docker ile: `docker compose run --rm api alembic upgrade head`
+
+> `alembic downgrade base` **tüm ilaç tablolarını ve verilerini siler.** Yalnızca geliştirme
+> veya geçici test veritabanlarında kullanın.
