@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 
+import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
@@ -31,12 +32,14 @@ def _current_revision(engine: Engine) -> str | None:
         return MigrationContext.configure(connection).get_current_revision()
 
 
-def test_single_linear_head_named_0001() -> None:
+HEAD = "0002"
+
+
+def test_migrations_form_a_single_linear_chain() -> None:
     script = ScriptDirectory.from_config(alembic_config("postgresql+psycopg://unused/unused"))
-    assert script.get_heads() == ["0001"]
-    revision = script.get_revision("0001")
-    assert revision is not None
-    assert revision.down_revision is None
+    assert script.get_heads() == [HEAD]
+    chain = [(rev.revision, rev.down_revision) for rev in script.walk_revisions()]
+    assert chain == [("0002", "0001"), ("0001", None)]
 
 
 def test_upgrade_downgrade_upgrade_cycle(temporary_database: TemporaryDatabase) -> None:
@@ -48,7 +51,7 @@ def test_upgrade_downgrade_upgrade_cycle(temporary_database: TemporaryDatabase) 
 
             command.upgrade(config, "head")
             assert _tables(engine) == APPLICATION_TABLES
-            assert _current_revision(engine) == "0001"
+            assert _current_revision(engine) == HEAD
 
             command.downgrade(config, "base")
             assert _tables(engine) == set()
@@ -133,3 +136,44 @@ def test_no_pgvector_extension_is_installed(migrated_database_url: str) -> None:
     finally:
         engine.dispose()
     assert "vector" not in extensions
+
+
+def test_downgrade_of_0002_refuses_instead_of_deleting_data(
+    temporary_database: TemporaryDatabase,
+) -> None:
+    with temporary_database("downgrade") as url:
+        config = alembic_config(url)
+        command.upgrade(config, "head")
+        engine = _engine(url)
+        try:
+            with engine.begin() as connection:
+                medication_id = connection.scalar(
+                    text(
+                        "INSERT INTO medications (brand_name, normalized_brand_name) "
+                        "VALUES ('Kurgulin', 'kurgulin') RETURNING id"
+                    )
+                )
+                product_id = connection.scalar(
+                    text(
+                        "INSERT INTO medication_products "
+                        "(medication_id, strength, pharmaceutical_form, status) "
+                        "VALUES (:m, '1 mg', 'tablet', 'active') RETURNING id"
+                    ),
+                    {"m": medication_id},
+                )
+                connection.execute(
+                    text(
+                        "INSERT INTO official_documents (product_id, document_type, title, status) "
+                        "VALUES (:p, 'KT', 'Taslak (kurgusal)', 'draft')"
+                    ),
+                    {"p": product_id},
+                )
+
+            with pytest.raises(Exception, match="source_url"):
+                command.downgrade(config, "0001")
+
+            assert _current_revision(engine) == HEAD
+            with engine.connect() as connection:
+                assert connection.scalar(text("SELECT count(*) FROM official_documents")) == 1
+        finally:
+            engine.dispose()

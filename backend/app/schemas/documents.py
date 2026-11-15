@@ -49,7 +49,8 @@ Sha256Hex = Annotated[
 class DocumentSectionCreate(InputModel):
     section_key: Text64
     heading: Text500
-    content: Annotated[str, StringConstraints(min_length=1)]
+    # May be empty, e.g. a KÜB heading immediately followed by its first subsection.
+    content: str
     page_number: Annotated[int, Field(gt=0)] | None = None
     section_order: Annotated[int, Field(ge=0)]
 
@@ -69,7 +70,7 @@ class DocumentSectionRead(ReadModel):
 class OfficialDocumentCreate(InputModel):
     document_type: DocumentType
     title: Text500
-    source_url: SourceUrl
+    source_url: SourceUrl | None = None
     document_version: Text100 | None = None
     publication_date: date | None = None
     retrieved_at: AwareDatetime | None = None
@@ -82,6 +83,10 @@ class OfficialDocumentCreate(InputModel):
     def _validate_document(self) -> Self:
         if self.status is DocumentStatus.CURRENT and self.verified_at is None:
             raise ValueError("a current document must have verified_at")
+        if self.status in {DocumentStatus.CURRENT, DocumentStatus.SUPERSEDED} and (
+            self.source_url is None
+        ):
+            raise ValueError("a public (current or superseded) document must have source_url")
         keys = [section.section_key for section in self.sections]
         orders = [section.section_order for section in self.sections]
         if len(keys) != len(set(keys)):

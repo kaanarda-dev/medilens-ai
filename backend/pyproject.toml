@@ -15,6 +15,7 @@ dependencies = [
     "sqlalchemy>=2.0.57,<2.1",
     "alembic>=1.20,<2.0",
     "psycopg[binary]>=3.3,<4.0",
+    "pypdf>=7.1,<8.0",
 ]
 
 [project.optional-dependencies]
@@ -23,6 +24,9 @@ dev = [
     "httpx2>=2.16,<3.0",
     "ruff==0.17.5",
 ]
+
+[project.scripts]
+medilens-admin = "app.cli.main:main"
 
 [tool.setuptools.packages.find]
 include = ["app*"]

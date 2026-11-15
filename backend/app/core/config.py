@@ -68,7 +68,19 @@ class Settings(BaseSettings):
     db_max_overflow: int = Field(default=10, ge=0)
     db_connect_timeout: int = Field(default=5, ge=1, description="Seconds")
 
-    @field_validator("database_url", "postgres_password", "api_docs_enabled", mode="before")
+    # --- Document ingestion (administrative CLI) ----------------------------------------
+    ingestion_max_file_size_mb: int = Field(default=20, ge=1, le=200)
+    ingestion_max_pages: int = Field(default=200, ge=1, le=2000)
+    # When set, the CLI only reads PDF files located inside this directory.
+    ingestion_import_root: Path | None = None
+
+    @field_validator(
+        "database_url",
+        "postgres_password",
+        "api_docs_enabled",
+        "ingestion_import_root",
+        mode="before",
+    )
     @classmethod
     def _empty_string_as_unset(cls, value: object) -> object:
         # Allows "DATABASE_URL=" in .env files / compose to mean "not configured".

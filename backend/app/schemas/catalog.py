@@ -166,10 +166,11 @@ class DocumentMetadata(BaseModel):
     status: DocumentStatus = Field(
         description="'current' or 'superseded'; other statuses are never returned."
     )
-    source_url: str
+    source_url: str = Field(description="Always present for public documents (DB constraint).")
 
     @classmethod
     def from_model(cls, document: OfficialDocument) -> "DocumentMetadata":
+        assert document.source_url is not None  # guaranteed for public documents
         return cls(
             id=document.id,
             document_type=document.document_type,

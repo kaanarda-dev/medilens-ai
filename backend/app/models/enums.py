@@ -41,3 +41,15 @@ class DocumentStatus(StrEnum):
     CURRENT = "current"
     SUPERSEDED = "superseded"
     WITHDRAWN = "withdrawn"
+
+
+class AuditAction(StrEnum):
+    """Actions recorded in the append-only document audit log."""
+
+    IMPORTED = "imported"
+    METADATA_UPDATED = "metadata_updated"
+    PRODUCT_RELINKED = "product_relinked"
+    SECTIONS_REPLACED = "sections_replaced"
+    VERIFIED = "verified"
+    PUBLISHED = "published"
+    SUPERSEDED = "superseded"

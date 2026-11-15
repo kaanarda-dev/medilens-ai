@@ -7,9 +7,10 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 > önermez ve hekim ya da eczacı görüşünün yerine geçmez.
 
 > **Proje durumu:** Kilometre Taşı 0 (Proje Altyapısı), 1 (İlaç Veritabanı Şeması ve
-> Migrasyonlar) ve 2 (Salt Okunur İlaç API'si) tamamlandı. Teknik altyapı, ilaç veritabanı
-> şeması ve salt okunur ilaç API'si mevcuttur; aşağıda listelenen MVP özelliklerinin
-> **hiçbiri henüz uçtan uca uygulanmamıştır** ve veritabanında gerçek ilaç verisi yoktur.
+> Migrasyonlar), 2 (Salt Okunur İlaç API'si) ve 3 (Resmî Belgelerin Kontrollü İçe Aktarımı)
+> tamamlandı. Teknik altyapı, ilaç veritabanı, salt okunur API ve yerel KÜB/KT PDF içe
+> aktarma + insan doğrulaması iş akışı mevcuttur; aşağıdaki MVP özelliklerinin **hiçbiri
+> henüz uçtan uca uygulanmamıştır** ve veritabanında gerçek ilaç verisi yoktur.
 
 ---
 
@@ -21,6 +22,7 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 - [Kurulum Gereksinimleri](#kurulum-gereksinimleri)
 - [Yerel Geliştirme Ortamı Kurulumu](#yerel-geliştirme-ortamı-kurulumu)
 - [Veritabanı](#veritabanı)
+- [Resmî Belge İçe Aktarma (KÜB/KT)](#resmî-belge-içe-aktarma-kübkt)
 - [Docker Talimatları](#docker-talimatları)
 - [Backend'i Başlatma (Docker Olmadan)](#backendi-başlatma-docker-olmadan)
 - [Expo Uygulamasını Başlatma](#expo-uygulamasını-başlatma)
@@ -154,6 +156,8 @@ medications 1──* medication_products 1──* product_active_ingredients *�
                          │
                          ├──* product_identifiers   (GTIN)
                          └──* official_documents 1──* document_sections
+                                       │
+                                       └──* document_audit_events   (denetim kaydı)
 ```
 
 ### Tablolar
@@ -165,8 +169,9 @@ medications 1──* medication_products 1──* product_active_ingredients *�
 | `medication_products` | Ürün varyantı: resmî etki gücü metni (olduğu gibi), farmasötik form, ambalaj, durum |
 | `product_active_ingredients` | Varyant–etkin madde bağlantısı; isteğe bağlı miktar, birim ve miktarın dayanağı (ör. "5 ml") |
 | `product_identifiers` | GTIN (14 haneye normalize edilmiş, global olarak benzersiz) |
-| `official_documents` | KÜB/KT belge sürümleri: kaynak URL, sürüm, yayım tarihi, indirme ve doğrulama zamanı, SHA-256, durum |
+| `official_documents` | KÜB/KT belge sürümleri: kaynak URL, sürüm, yayım tarihi, indirme ve doğrulama zamanı, doğrulayan kişi, SHA-256, durum; içe aktarma kimliği, dosya adı, sayfa sayısı, çıkarma raporu |
 | `document_sections` | Belge sürümlerinin sıralı bölümleri (ileride RAG için) |
+| `document_audit_events` | İçe aktarma, düzeltme, doğrulama ve yayın işlemlerinin yalnızca eklemeli denetim kaydı |
 
 ### Veri Bütünlüğü Kuralları
 
@@ -187,7 +192,7 @@ medications 1──* medication_products 1──* product_active_ingredients *�
 `backend/` dizininde (sanal ortam etkinken):
 
 ```bash
-alembic upgrade head        # Migrasyonları uygula (0001_initial_medication_schema)
+alembic upgrade head        # Migrasyonları uygula (0001_initial_medication_schema, 0002_document_ingestion_audit)
 alembic current             # Mevcut sürüm
 alembic check               # Modeller ve veritabanı uyumlu mu?
 alembic downgrade -1        # Son migrasyonu geri al (TÜM ilaç tablolarını siler)
@@ -195,6 +200,34 @@ alembic revision --autogenerate --rev-id 0002 -m "kisa aciklama"   # Yeni migras
 ```
 
 Docker ile: `docker compose run --rm api alembic upgrade head`
+
+## Resmî Belge İçe Aktarma (KÜB/KT)
+
+Yetkili bir kişinin **yerel olarak sağladığı** KÜB ve KT PDF dosyaları, yönetim CLI'si ile
+denetlenebilir biçimde içe aktarılır. Ayrıntılar: **[docs/document-ingestion.md](docs/document-ingestion.md)**.
+
+- **Kaynak politikası:** Web kazıma, toplu indirme veya uzak URL'den otomatik içe aktarma
+  yoktur. Üretim ölçeğinde kullanımdan önce belgelerin lisans/yeniden kullanım koşulları
+  gözden geçirilmelidir.
+- **Hat:** dosya doğrulama (imza, yapı, şifreleme, boyut, sayfa sınırı, güvenli dosya yolu) →
+  metin çıkarma (`pypdf`, OCR yok) → yapısal KÜB/KT sınıflandırma (dosya adı kullanılmaz) →
+  bölümler (başlık ve metin olduğu gibi, sayfa numaralarıyla) → muhafazakâr ürün eşleştirme
+  (yalnızca tam marka + etki gücü + form [+ üretici] eşleşmesi veya açık `--product-id`).
+- **İş akışı:** `import` her zaman herkese açık olmayan bir **taslak** oluşturur →
+  `preview` / düzeltme → `verify` (gözden geçiren kimliği ve zamanı; hâlâ gizli) →
+  `publish --confirm` (önceki sürüm `superseded` olur). Her adım denetim kaydına yazılır;
+  tam tekrar dosyalar (SHA-256) reddedilir; doğrulanan içerik kilitlenir.
+- **Uyarı:** Ayrıştırma ve insan incelemesi, bir belgenin **orijinal olduğunu tek başına
+  kanıtlamaz.**
+
+```bash
+cd backend
+python -m app.cli documents import ./imports/belge.pdf --actor "Ad Soyad"
+python -m app.cli documents preview <ID>
+python -m app.cli documents update <ID> --actor "Ad Soyad" --source-url "https://…"
+python -m app.cli documents verify <ID> --actor "Gözden Geçiren"
+python -m app.cli documents publish <ID> --actor "Yayın Sorumlusu" --confirm
+```
 
 ## Docker Talimatları
 
@@ -311,6 +344,9 @@ yazmayın.** Değeri değiştirdikten sonra Expo sunucusunu yeniden başlatın.
 | `POSTGRES_DB` | `medilens` | Veritabanı adı |
 | `DATABASE_URL` | boş | İsteğe bağlı tam SQLAlchemy URL'si; doluysa `POSTGRES_*` değerlerinin yerine geçer |
 | `API_PORT` | `8000` | Compose'un API konteyneri için açtığı host portu |
+| `INGESTION_MAX_FILE_SIZE_MB` | `20` | İçe aktarılacak PDF için en büyük boyut |
+| `INGESTION_MAX_PAGES` | `200` | İçe aktarılacak PDF için en fazla sayfa |
+| `INGESTION_IMPORT_ROOT` | boş (Docker'da `/imports`) | Doluysa CLI yalnızca bu dizindeki dosyaları okur |
 
 Gelişmiş (isteğe bağlı): `DB_POOL_SIZE` (5), `DB_MAX_OVERFLOW` (10), `DB_CONNECT_TIMEOUT`
 (5 saniye).
@@ -432,6 +468,11 @@ Test kapsamı:
   çekilmiş / doğrulanmamış belgelerin gizlenmesi, oturumların havuza iadesi (hata
   durumunda dahil), salt okunur işlem, bağımlılık değiştirme (override), N+1 sorgu
   regresyon testleri, hata zarfı tutarlılığı ve arama terimlerinin loglanmaması.
+- **Belge içe aktarma:** sentetik PDF'lerle dosya doğrulama (geçersiz, şifreli, büyük, boş,
+  dizin dışı yol), Türkçe karakterler, KÜB/KT/belirsiz sınıflandırma, bölüm sırası ve sayfa
+  numaraları, eksik başlıklar, ürün eşleştirme (yanlış etki gücü/form/üretici, benzer marka),
+  tekrar tespiti, düzeltmeler, doğrulama ve yayın kuralları, sürüm geçmişi, API görünürlüğü,
+  CLI hata yönetimi ve işlem geri alma (PostgreSQL).
 - **Birim:** Türkçe duyarlı ad normalizasyonu, GTIN doğrulama, Pydantic şemaları.
 
 Testlerde kullanılan ilaç kayıtları `tests/fixtures/fictional_catalog.py` içinde bulunur ve
@@ -474,7 +515,9 @@ medilens-ai/
 │   │   ├── schemas/             # Pydantic: catalog (API yanıtları), medications, documents, health, errors
 │   │   ├── services/
 │   │   │   ├── medications/     # catalog, visibility, repository, belge sürümleme, normalizasyon, GTIN
+│   │   │   ├── ingestion/       # PDF doğrulama, metin, sınıflandırma, bölümler, eşleştirme, iş akışı
 │   │   │   └── recognition/, barcode/, rag/   # yer tutucu
+│   │   ├── cli/                 # Yönetim CLI'si: python -m app.cli documents …
 │   │   └── main.py              # Uygulama fabrikası: create_app()
 │   ├── alembic/
 │   │   └── versions/            # 0001_initial_medication_schema.py
@@ -488,6 +531,7 @@ medilens-ai/
 │   └── reference/               # Claude Design referansları (sonraki kilometre taşında)
 ├── docs/
 │   ├── api.md                   # Salt okunur ilaç API'si
+│   ├── document-ingestion.md    # KÜB/KT içe aktarma, doğrulama ve yayın
 │   ├── architecture.md
 │   └── database-schema.md       # Veritabanı şeması ve ER diyagramı
 ├── .github/workflows/ci.yml
@@ -518,8 +562,12 @@ medilens-ai/
 
 - MVP özelliklerinin hiçbiri uçtan uca uygulanmamıştır (tanıma, barkod tarama, ilaç bilgisi
   ekranları, yapay zekâ asistanı). Salt okunur API bu özelliklerin altyapısıdır.
-- Veritabanı boştur; gerçek ilaç verisi ve KÜB/KT içe aktarma henüz yoktur. Bu nedenle yerel
-  API aramaları şu anda boş sonuç döndürür.
+- Veritabanı boştur; gerçek ilaç verisi henüz içe aktarılmamıştır. Bu nedenle yerel API
+  aramaları şu anda boş sonuç döndürür.
+- Belge içe aktarma yalnızca yerel, metin tabanlı PDF'leri destekler (OCR, kazıma, toplu
+  indirme yoktur); bölüm tanıma standart KÜB/KT şablonuna dayanır ve insan incelemesi
+  zorunludur. `--actor` doğrulanmış bir kimlik değildir. Ayrıntılar:
+  [docs/document-ingestion.md](docs/document-ingestion.md#7-bilinen-sınırlamalar).
 - API'de kimlik doğrulama ve hız sınırlama yoktur; yazma uç noktası yoktur.
 - Bir resmî belge tek bir ürün varyantına bağlanır. Birden fazla etki gücünü kapsayan tek bir
   KÜB/KT, şimdilik her varyant için ayrı kayıt olarak saklanmalıdır.
@@ -543,6 +591,7 @@ medilens-ai/
 | 0 | Proje Altyapısı | ✅ Tamamlandı |
 | 1 | İlaç Veritabanı Şeması ve Migrasyonlar | ✅ Tamamlandı |
 | 2 | Salt Okunur İlaç API'si | ✅ Tamamlandı |
+| 3 | Resmî Belgelerin Kontrollü İçe Aktarımı | ✅ Tamamlandı |
 | — | Claude Design arayüzlerinin uygulanması | Planlandı |
 | — | Barkodla tanıma (GS1 DataMatrix / EAN) | Planlandı |
 | — | Resmî KÜB/KT belgelerinin işlenmesi ve ilaç bilgisi ekranları | Planlandı |

@@ -1,7 +1,12 @@
 # Veritabanı Şeması
 
-Bu belge, Kilometre Taşı 1 ile eklenen ilaç bilgi veritabanını açıklar. Şema PostgreSQL
-üzerinde çalışır ve ilk Alembic migrasyonu `0001_initial_medication_schema` ile oluşturulur.
+Bu belge, ilaç bilgi veritabanını açıklar. Şema PostgreSQL üzerinde çalışır ve iki Alembic
+migrasyonuyla oluşturulur:
+
+| Migrasyon | Kilometre taşı | İçerik |
+|-----------|----------------|--------|
+| `0001_initial_medication_schema` | 1 | Yedi katalog ve belge tablosu |
+| `0002_document_ingestion_audit` | 3 | Belge içe aktarma için köken/denetim alanları ve `document_audit_events` tablosu ([document-ingestion.md](document-ingestion.md)) |
 
 > Veritabanında **hasta verisi, kullanıcı ilaç geçmişi veya tıbbi görüntü yoktur.** Şema
 > yalnızca ilaç ürünlerini ve resmî bilgi belgelerini modellemektedir. Şu anda içinde
@@ -35,6 +40,7 @@ erDiagram
     medication_products ||--o{ product_identifiers : "tanımlanır (CASCADE)"
     medication_products ||--o{ official_documents : "belge sürümleri (RESTRICT)"
     official_documents ||--o{ document_sections : "bölümler (CASCADE)"
+    official_documents ||--o{ document_audit_events : "denetim kaydı (RESTRICT)"
 
     medications {
         uuid id PK
@@ -80,15 +86,28 @@ erDiagram
         uuid product_id FK
         varchar document_type "KUB | KT"
         varchar title
-        varchar source_url "http(s)"
+        varchar source_url "http(s); public sürümlerde zorunlu"
         varchar document_version "nullable"
         date publication_date "nullable"
         timestamptz retrieved_at "nullable"
         timestamptz verified_at "nullable"
         varchar checksum "nullable, SHA-256"
         varchar status "draft | current | superseded | withdrawn"
+        varchar verified_by "nullable, gözden geçiren"
+        varchar import_reference UK "nullable, iç içe aktarma kimliği"
+        varchar source_filename "nullable"
+        int page_count "nullable"
+        jsonb extraction_report "nullable"
         timestamptz created_at
         timestamptz updated_at
+    }
+    document_audit_events {
+        bigint id PK "identity, kronolojik"
+        uuid document_id FK
+        varchar action "imported | ... | published | superseded"
+        varchar actor
+        jsonb details "belge metni içermez"
+        timestamptz created_at "clock_timestamp()"
     }
     document_sections {
         uuid id PK
@@ -140,9 +159,24 @@ Bu üç tarih birbirinden bağımsızdır ve aynı olduğu varsayılmaz.
 Durumlar: `draft` (doğrulanmamış), `current` (yürürlükteki doğrulanmış sürüm),
 `superseded` (yerini yeni sürüme bırakmış), `withdrawn` (geçersiz).
 
+İçe aktarma alanları (migrasyon `0002`): `verified_by` (doğrulayan kişi; doluysa
+`verified_at` da dolu olmalıdır), `import_reference` (benzersiz iç kimlik — resmî sürüm
+numarası değildir), `source_filename`, `page_count` (> 0) ve `extraction_report` (JSONB:
+sınıflandırma kanıtı, ürün eşleştirme kontrolleri, inceleme bayrakları). `source_url`
+artık boş olabilir (yerel dosyanın henüz URL'si olmayabilir), ancak `current` ve
+`superseded` sürümlerde zorunludur (`ck_official_documents_public_requires_source_url`).
+
 ### `document_sections`
 Belge sürümünün bölümleri. `section_order` ve `section_key` her belge içinde benzersizdir.
+Bölüm içeriği boş olabilir (ör. hemen ardından alt bölümü gelen bir KÜB üst başlığı).
 Embedding (vektör) sütunu **yoktur**; pgvector bu aşamada etkinleştirilmemiştir.
+
+### `document_audit_events`
+Yalnızca eklemeli denetim kaydı: `imported`, `metadata_updated`, `product_relinked`,
+`sections_replaced`, `verified`, `published`, `superseded`. `id` bir identity sütunudur ve
+aynı işlem içindeki olaylar için bile kesin bir sıra verir. Denetim geçmişi olan bir belge
+silinemez (`ON DELETE RESTRICT`). `details` yapılandırılmış, tıbbi olmayan bilgi içerir
+(değişen alanlar, sayılar, içerik özetleri).
 
 ## Belge Sürümlerinin Korunması
 
@@ -169,7 +203,8 @@ Embedding (vektör) sütunu **yoktur**; pgvector bu aşamada etkinleştirilmemi�
 | Durum değerleri | `CHECK` kısıtlarıyla sınırlı (yerel PostgreSQL ENUM yerine `VARCHAR + CHECK`; yeni değer eklemek basit bir kısıt değişikliğidir) |
 | Boş metinler | Ad, marka, etki gücü, form, başlık ve bölüm anahtarı boş olamaz |
 | GTIN biçimi | Veritabanında 14 hane (`CHECK`); kontrol basamağı uygulama katmanında doğrulanır |
-| URL | `source_url` yalnızca `http://` veya `https://` olabilir |
+| URL | `source_url` yalnızca `http://` veya `https://` olabilir; herkese açık sürümlerde zorunludur |
+| Denetim | Doğrulama/yayın işlemleri `document_audit_events` tablosuna yazılır; denetim geçmişi olan belge silinemez |
 | Checksum | Küçük harfli 64 karakterlik SHA-256 onaltılık değer |
 | Zaman damgaları | `TIMESTAMP WITH TIME ZONE`; bağlantı oturumu UTC'ye ayarlıdır |
 | Kimlikler | UUID; uygulamada üretilir, düz SQL eklemeleri için `gen_random_uuid()` varsayılanı vardır |

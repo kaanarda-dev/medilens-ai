@@ -5,8 +5,14 @@ autogeneration and for mapper configuration.
 """
 
 from app.db.base import Base
-from app.models.document import DocumentSection, OfficialDocument
-from app.models.enums import DocumentStatus, DocumentType, IdentifierType, ProductStatus
+from app.models.document import DocumentAuditEvent, DocumentSection, OfficialDocument
+from app.models.enums import (
+    AuditAction,
+    DocumentStatus,
+    DocumentType,
+    IdentifierType,
+    ProductStatus,
+)
 from app.models.medication import (
     ActiveIngredient,
     Medication,
@@ -17,7 +23,9 @@ from app.models.medication import (
 
 __all__ = [
     "ActiveIngredient",
+    "AuditAction",
     "Base",
+    "DocumentAuditEvent",
     "DocumentSection",
     "DocumentStatus",
     "DocumentType",

@@ -14,6 +14,8 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models import (
     ActiveIngredient,
+    AuditAction,
+    DocumentAuditEvent,
     DocumentSection,
     DocumentStatus,
     DocumentType,
@@ -270,12 +272,67 @@ class OfficialDocumentRepository:
         return document
 
     def get(
-        self, document_id: uuid.UUID, *, with_sections: bool = False
+        self,
+        document_id: uuid.UUID,
+        *,
+        with_sections: bool = False,
+        for_update: bool = False,
     ) -> OfficialDocument | None:
         statement = select(OfficialDocument).where(OfficialDocument.id == document_id)
         if with_sections:
             statement = statement.options(selectinload(OfficialDocument.sections))
+        if for_update:
+            # Row lock: serializes concurrent review / publication of the same document.
+            statement = statement.with_for_update(of=OfficialDocument)
         return self.session.scalars(statement).one_or_none()
+
+    def find_by_checksum(self, checksum: str) -> list[OfficialDocument]:
+        statement = (
+            select(OfficialDocument)
+            .where(OfficialDocument.checksum == checksum)
+            .order_by(OfficialDocument.created_at, OfficialDocument.id)
+        )
+        return list(self.session.scalars(statement))
+
+    def list_documents(
+        self,
+        *,
+        product_id: uuid.UUID | None = None,
+        status: DocumentStatus | None = None,
+        limit: int = 50,
+    ) -> list[OfficialDocument]:
+        """All documents (any status), newest first. For administrative use only."""
+        statement = select(OfficialDocument)
+        if product_id is not None:
+            statement = statement.where(OfficialDocument.product_id == product_id)
+        if status is not None:
+            statement = statement.where(OfficialDocument.status == status)
+        statement = statement.order_by(
+            OfficialDocument.created_at.desc(), OfficialDocument.id
+        ).limit(limit)
+        return list(self.session.scalars(statement))
+
+    def add_audit_event(
+        self,
+        document_id: uuid.UUID,
+        action: AuditAction,
+        actor: str,
+        details: dict | None = None,
+    ) -> DocumentAuditEvent:
+        event = DocumentAuditEvent(
+            document_id=document_id, action=action, actor=actor, details=details or {}
+        )
+        self.session.add(event)
+        self.session.flush()
+        return event
+
+    def list_audit_events(self, document_id: uuid.UUID) -> list[DocumentAuditEvent]:
+        statement = (
+            select(DocumentAuditEvent)
+            .where(DocumentAuditEvent.document_id == document_id)
+            .order_by(DocumentAuditEvent.id)
+        )
+        return list(self.session.scalars(statement))
 
     def list_versions(
         self,
@@ -307,13 +364,15 @@ class OfficialDocumentRepository:
         return list(self.session.scalars(statement))
 
     def get_current(
-        self, product_id: uuid.UUID, document_type: DocumentType
+        self, product_id: uuid.UUID, document_type: DocumentType, *, for_update: bool = False
     ) -> OfficialDocument | None:
         statement = select(OfficialDocument).where(
             OfficialDocument.product_id == product_id,
             OfficialDocument.document_type == document_type,
             OfficialDocument.status == DocumentStatus.CURRENT,
         )
+        if for_update:
+            statement = statement.with_for_update()
         return self.session.scalars(statement).one_or_none()
 
     def list_sections(self, document_id: uuid.UUID) -> list[DocumentSection]:

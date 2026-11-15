@@ -1,6 +1,6 @@
 # Mimari Notları
 
-Bu belge, Kilometre Taşı 2 itibarıyla **mevcut** altyapıyı açıklar. Veritabanı şeması için:
+Bu belge, Kilometre Taşı 3 itibarıyla **mevcut** altyapıyı açıklar. Veritabanı şeması için:
 [database-schema.md](database-schema.md) · API için: [api.md](api.md).
 
 ## Genel Yaklaşım
@@ -82,6 +82,18 @@ olarak kapatılması).
 - **Yanıtlar** `app/schemas/catalog.py` içindeki açık Pydantic şemalarıyla üretilir; ORM
   nesneleri doğrudan serileştirilmez ve iç alanlar (normalize anahtarlar, checksum, iç zaman
   damgaları) dışarı verilmez.
+
+### Belge İçe Aktarma ve Yönetim CLI'si
+
+- `app/services/ingestion/` modül başına bir aşama içerir: `validation` → `extraction` →
+  `classification` → `sections` → `matching` → `service` (köken bilgisi, tekrar kontrolü,
+  gözden geçirme, doğrulama, yayın). Ayrıntılar: [document-ingestion.md](document-ingestion.md).
+- Yazma işlemleri **public API'de yoktur**; yalnızca yerel yönetim CLI'si
+  (`python -m app.cli`, `app/cli/main.py`, standart kütüphane `argparse`) kullanılır.
+- CLI her komutu tek bir veritabanı işleminde çalıştırır (başarılıysa commit, aksi hâlde
+  tam rollback). Servisler `commit` yapmaz; yayın sırasında belge ve mevcut sürüm satırları
+  `SELECT … FOR UPDATE` ile kilitlenir.
+- Tüm gözden geçirme ve yayın işlemleri `document_audit_events` tablosuna yazılır.
 
 ### Sağlık Kontrolleri
 

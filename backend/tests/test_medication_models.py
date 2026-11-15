@@ -13,6 +13,7 @@ EXPECTED_TABLES = {
     "product_identifiers",
     "official_documents",
     "document_sections",
+    "document_audit_events",
 }
 
 
@@ -38,6 +39,8 @@ def test_all_expected_tables_are_registered() -> None:
         ("product_active_ingredients", "product_id", "CASCADE"),
         ("product_identifiers", "product_id", "CASCADE"),
         ("document_sections", "document_id", "CASCADE"),
+        # Audit history must never disappear with its document.
+        ("document_audit_events", "document_id", "RESTRICT"),
     ],
 )
 def test_foreign_key_delete_rules(table: str, column: str, ondelete: str) -> None:
