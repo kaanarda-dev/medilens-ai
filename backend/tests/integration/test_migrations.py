@@ -32,14 +32,14 @@ def _current_revision(engine: Engine) -> str | None:
         return MigrationContext.configure(connection).get_current_revision()
 
 
-HEAD = "0002"
+HEAD = "0003"
 
 
 def test_migrations_form_a_single_linear_chain() -> None:
     script = ScriptDirectory.from_config(alembic_config("postgresql+psycopg://unused/unused"))
     assert script.get_heads() == [HEAD]
     chain = [(rev.revision, rev.down_revision) for rev in script.walk_revisions()]
-    assert chain == [("0002", "0001"), ("0001", None)]
+    assert chain == [("0003", "0002"), ("0002", "0001"), ("0001", None)]
 
 
 def test_upgrade_downgrade_upgrade_cycle(temporary_database: TemporaryDatabase) -> None:
@@ -117,12 +117,21 @@ def test_migration_creates_expected_constraints_and_indexes(migrated_database_ur
         "ck_product_identifiers_gtin_format",
         "ck_official_documents_current_requires_verification",
         "ck_official_documents_document_type",
+        # 0003 — catalogue onboarding invariants
+        "uq_catalog_import_batches_batch_reference",
+        "ck_catalog_import_batches_approval_complete",
+        "ck_catalog_import_batches_publication_requires_authorization",
+        "ck_catalog_import_records_approved_gtin_has_evidence",
+        "ck_product_identifiers_imported_requires_evidence",
+        "fk_product_identifiers_source_record_id",
     } <= constraints
     assert {
         "ix_product_identifiers_product_id",
         "ix_product_active_ingredients_active_ingredient_id",
         "ix_official_documents_product_id_document_type_publication_date",
         "uq_official_documents_one_current",
+        "uq_catalog_import_records_batch_gtin",
+        "ix_catalog_audit_events_batch_id_id",
     } <= indexes
     assert "WHERE" in partial_index and "'current'" in partial_index
     assert "NULLS NOT DISTINCT" in nulls_not_distinct
@@ -175,5 +184,37 @@ def test_downgrade_of_0002_refuses_instead_of_deleting_data(
             assert _current_revision(engine) == HEAD
             with engine.connect() as connection:
                 assert connection.scalar(text("SELECT count(*) FROM official_documents")) == 1
+        finally:
+            engine.dispose()
+
+
+def test_downgrade_of_0003_refuses_while_import_batches_exist(
+    temporary_database: TemporaryDatabase,
+) -> None:
+    with temporary_database("downgrade3") as url:
+        config = alembic_config(url)
+        command.upgrade(config, "head")
+        engine = _engine(url)
+        try:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "INSERT INTO catalog_import_batches (batch_reference, status,"
+                        " source_organization, source_title, source_type, acquired_on,"
+                        " authorization_status, original_filename, file_format, file_sha256,"
+                        " manifest_sha256, operator, imported_by, record_count) VALUES"
+                        " ('KURGU-001', 'staged', 'Kurgusal kurum', 'Kurgusal liste',"
+                        " 'fictional_test', '2026-11-16', 'not_applicable', 'a.csv', 'csv',"
+                        " :sha, :sha, 'Operatör', 'Operatör', 1)"
+                    ),
+                    {"sha": "a" * 64},
+                )
+
+            with pytest.raises(Exception, match="Refusing to downgrade 0003"):
+                command.downgrade(config, "0002")
+
+            assert _current_revision(engine) == HEAD
+            with engine.connect() as connection:
+                assert connection.scalar(text("SELECT count(*) FROM catalog_import_batches")) == 1
         finally:
             engine.dispose()

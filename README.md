@@ -6,12 +6,14 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 > **Önemli:** MediLens AI bir **ilaç bilgilendirme** uygulamasıdır. Tanı koymaz, tedavi
 > önermez ve hekim ya da eczacı görüşünün yerine geçmez.
 
-> **Proje durumu:** Kilometre Taşı 0–5 tamamlandı: altyapı, ilaç veritabanı, salt okunur API,
+> **Proje durumu:** Kilometre Taşı 0–6 tamamlandı: altyapı, ilaç veritabanı, salt okunur API,
 > yerel KÜB/KT PDF içe aktarma + insan doğrulaması, Claude Design tasarımlarından uygulanan
-> mobil arayüz ve **gerçek kamera ile GS1 DataMatrix / EAN-13 barkod okuma**. Mobil uygulamada
+> mobil arayüz, **gerçek kamera ile GS1 DataMatrix / EAN-13 barkod okuma** ve **doğrulanmış
+> ilaç verisi aktarımı için hazırlama → inceleme → onay → yayın iş akışı**. Mobil uygulamada
 > arama, ilaç/ürün ayrıntısı, resmi belge görüntüleme ve barkod/GTIN sorgusu gerçek API ile
 > çalışır; **fotoğrafla tanıma ve yapay zekâ asistanı yalnızca açıkça etiketli demo** olarak
-> çalışır. Veritabanında gerçek ilaç verisi yoktur. Barkod okuma ürünün orijinal olduğunu
+> çalışır. **Veritabanında henüz gerçek ilaç verisi yoktur**: aktarım hattı yalnızca kurgusal
+> verilerle, izole test veritabanlarında doğrulanmıştır. Barkod okuma ürünün orijinal olduğunu
 > doğrulamaz ve İTS'ye bağlanmaz.
 
 ---
@@ -25,6 +27,7 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 - [Yerel Geliştirme Ortamı Kurulumu](#yerel-geliştirme-ortamı-kurulumu)
 - [Veritabanı](#veritabanı)
 - [Resmî Belge İçe Aktarma (KÜB/KT)](#resmî-belge-içe-aktarma-kübkt)
+- [Doğrulanmış İlaç Verisi Aktarımı](#doğrulanmış-ilaç-verisi-aktarımı)
 - [Docker Talimatları](#docker-talimatları)
 - [Backend'i Başlatma (Docker Olmadan)](#backendi-başlatma-docker-olmadan)
 - [Expo Uygulamasını Başlatma](#expo-uygulamasını-başlatma)
@@ -197,7 +200,7 @@ medications 1──* medication_products 1──* product_active_ingredients *�
 `backend/` dizininde (sanal ortam etkinken):
 
 ```bash
-alembic upgrade head        # Migrasyonları uygula (0001_initial_medication_schema, 0002_document_ingestion_audit)
+alembic upgrade head        # Migrasyonları uygula (0001 şema, 0002 belge denetimi, 0003 katalog aktarımı)
 alembic current             # Mevcut sürüm
 alembic check               # Modeller ve veritabanı uyumlu mu?
 alembic downgrade -1        # Son migrasyonu geri al (TÜM ilaç tablolarını siler)
@@ -232,6 +235,34 @@ python -m app.cli documents preview <ID>
 python -m app.cli documents update <ID> --actor "Ad Soyad" --source-url "https://…"
 python -m app.cli documents verify <ID> --actor "Gözden Geçiren"
 python -m app.cli documents publish <ID> --actor "Yayın Sorumlusu" --confirm
+```
+
+## Doğrulanmış İlaç Verisi Aktarımı
+
+Gerçek ilaç ürün meta verileri (marka, varyant, etkin maddeler, form, etki gücü, ambalaj,
+üretici/ruhsat sahibi, GTIN) **yerel olarak sağlanan CSV/JSON dosyaları** ve makine tarafından
+okunabilir bir **manifest** (kaynak, SHA-256, kullanım izni, operatör) ile aktarılır.
+Ayrıntılar: **[docs/medication-data-onboarding.md](docs/medication-data-onboarding.md)**.
+
+- **Kaynak politikası:** Yalnızca yeniden kullanımı yetkilendirilmiş kaynaklar; kazıma, otomatik
+  TİTCK indirmesi veya İTS erişimi yoktur. Kaynakta olmayan GTIN uydurulmaz; geçerli kontrol
+  hanesi GTIN'in o ilaca atandığını kanıtlamaz.
+- **Hazırlama:** İçe aktarılan veriler önce `catalog_import_*` tablolarında bekler, **herkese
+  açık değildir**. Muhafazakâr eşleştirme marka adına göre birleştirme yapmaz; başka ürüne atanmış
+  GTIN, üretici farkı ve yazım farklı varyantlar yayını engeller. GTIN'ler asla otomatik taşınmaz.
+- **İnceleme:** Kaynak gerçekliği, kullanım yetkisi ve ürün eşleştirmesi ayrı kararlardır.
+  Onay ve yayın ayrı komutlardır; yayın katalogu yeniden kontrol eder ve tek bir işlemde
+  uygulanır. Her adım denetim kaydına yazılır; aynı toplu işin yeniden içe aktarılması
+  hiçbir şeyi değiştirmez.
+
+```bash
+cd backend
+python -m app.cli catalog validate ./imports/urunler.csv --manifest ./imports/urunler.manifest.json
+python -m app.cli catalog import   ./imports/urunler.csv --manifest ./imports/urunler.manifest.json --actor "Ad Soyad"
+python -m app.cli catalog preview  PILOT-2026-001 --report-csv rapor.csv
+python -m app.cli catalog approve  PILOT-2026-001 --actor "İnceleyici" \
+    --confirm-source-authenticity --confirm-usage-authorization
+python -m app.cli catalog publish  PILOT-2026-001 --actor "Yayın Sorumlusu" --confirm
 ```
 
 ## Docker Talimatları
@@ -369,6 +400,10 @@ yazmayın.** Değeri değiştirdikten sonra Expo sunucusunu yeniden başlatın.
 | `INGESTION_MAX_FILE_SIZE_MB` | `20` | İçe aktarılacak PDF için en büyük boyut |
 | `INGESTION_MAX_PAGES` | `200` | İçe aktarılacak PDF için en fazla sayfa |
 | `INGESTION_IMPORT_ROOT` | boş (Docker'da `/imports`) | Doluysa CLI yalnızca bu dizindeki dosyaları okur |
+| `CATALOG_IMPORT_MAX_FILE_SIZE_MB` | `5` | Katalog veri dosyası için en büyük boyut |
+| `CATALOG_IMPORT_MAX_RECORDS` | `5000` | Bir toplu işteki en fazla kayıt |
+| `CATALOG_IMPORT_ROOT` | boş (Docker'da `/imports`) | Doluysa katalog CLI'si yalnızca bu dizindeki dosyaları okur |
+| `CATALOG_ALLOW_FICTIONAL_PUBLICATION` | `false` | Kurgusal test verisinin yayımına izin verir; **yalnızca izole test veritabanlarında** açın |
 
 Gelişmiş (isteğe bağlı): `DB_POOL_SIZE` (5), `DB_MAX_OVERFLOW` (10), `DB_CONNECT_TIMEOUT`
 (5 saniye).
@@ -549,11 +584,12 @@ medilens-ai/
 │   │   ├── services/
 │   │   │   ├── medications/     # catalog, visibility, repository, belge sürümleme, normalizasyon, GTIN
 │   │   │   ├── ingestion/       # PDF doğrulama, metin, sınıflandırma, bölümler, eşleştirme, iş akışı
+│   │   │   ├── catalog_import/  # Katalog aktarımı: manifest, CSV/JSON, eşleştirme, onay, yayın
 │   │   │   └── recognition/, barcode/, rag/   # yer tutucu
-│   │   ├── cli/                 # Yönetim CLI'si: python -m app.cli documents …
+│   │   ├── cli/                 # Yönetim CLI'si: python -m app.cli documents … | catalog …
 │   │   └── main.py              # Uygulama fabrikası: create_app()
 │   ├── alembic/
-│   │   └── versions/            # 0001_initial_medication_schema.py
+│   │   └── versions/            # 0001 şema, 0002 belge denetimi, 0003 katalog aktarımı
 │   ├── alembic.ini
 │   ├── tests/
 │   │   ├── fixtures/            # Kurgusal test verileri
@@ -567,6 +603,7 @@ medilens-ai/
 │   ├── document-ingestion.md    # KÜB/KT içe aktarma, doğrulama ve yayın
 │   ├── mobile-frontend.md       # Mobil ekranlar, token'lar, API entegrasyonu, demo modu
 │   ├── barcode-scanning.md      # Kamera ile barkod / GS1 DataMatrix okuma
+│   ├── medication-data-onboarding.md  # Doğrulanmış ilaç verisi aktarımı ve GTIN eşleme
 │   ├── architecture.md
 │   └── database-schema.md       # Veritabanı şeması ve ER diyagramı
 ├── .github/workflows/ci.yml
@@ -597,8 +634,12 @@ medilens-ai/
 
 - Fotoğrafla tanıma ve yapay zekâ asistanı uygulanmamıştır (demo). Barkod tarama uygulanmıştır,
   ancak veri tabanı boş olduğu için gerçek kutular şu anda "bulunamadı" sonucunu verir.
-- Veritabanı boştur; gerçek ilaç verisi henüz içe aktarılmamıştır. Bu nedenle yerel API
-  aramaları şu anda boş sonuç döndürür.
+- Veritabanı boştur; gerçek ilaç verisi henüz içe aktarılmamıştır (aktarım hattı hazırdır,
+  ancak yetkili ve doğrulanabilir bir kaynak dosyası henüz yoktur). Bu nedenle yerel API
+  aramaları şu anda boş sonuç döndürür. İlk gerçek pilot için gerekenler:
+  [docs/medication-data-onboarding.md](docs/medication-data-onboarding.md#12-ilk-gerçek-veri-pilotu-kontrol-listesi).
+- Katalog CLI'sindeki `--actor` değerleri doğrulanmış kimlik değildir; yayımlanmış toplu işler
+  otomatik geri alınamaz (belgelenmiş telafi süreci uygulanır).
 - Belge içe aktarma yalnızca yerel, metin tabanlı PDF'leri destekler (OCR, kazıma, toplu
   indirme yoktur); bölüm tanıma standart KÜB/KT şablonuna dayanır ve insan incelemesi
   zorunludur. `--actor` doğrulanmış bir kimlik değildir. Ayrıntılar:
@@ -632,6 +673,7 @@ medilens-ai/
 | 3 | Resmî Belgelerin Kontrollü İçe Aktarımı | ✅ Tamamlandı |
 | 4 | Mobil Ön Yüz (Claude Design arayüzleri) | ✅ Tamamlandı |
 | 5 | Gerçek Barkod ve GS1 DataMatrix Okuma | ✅ Tamamlandı |
+| 6 | Doğrulanmış İlaç Verisi Aktarımı ve GTIN Eşleme (iş akışı; gerçek veri henüz yok) | ✅ Tamamlandı |
 | — | Resmî KÜB/KT belgelerinin işlenmesi ve ilaç bilgisi ekranları | Planlandı |
 | — | Fotoğrafla ilaç tanıma | Planlandı |
 | — | RAG tabanlı yapay zekâ ilaç asistanı | Planlandı |

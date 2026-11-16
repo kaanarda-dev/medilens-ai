@@ -1,6 +1,6 @@
 # Mimari Notları
 
-Bu belge, Kilometre Taşı 3 itibarıyla **mevcut** altyapıyı açıklar. Veritabanı şeması için:
+Bu belge, Kilometre Taşı 6 itibarıyla **mevcut** backend altyapısını açıklar. Veritabanı şeması için:
 [database-schema.md](database-schema.md) · API için: [api.md](api.md).
 
 ## Genel Yaklaşım
@@ -94,6 +94,25 @@ olarak kapatılması).
   tam rollback). Servisler `commit` yapmaz; yayın sırasında belge ve mevcut sürüm satırları
   `SELECT … FOR UPDATE` ile kilitlenir.
 - Tüm gözden geçirme ve yayın işlemleri `document_audit_events` tablosuna yazılır.
+
+### Katalog Verisi Aktarımı (Hazırlama → Onay → Yayın)
+
+- `app/services/catalog_import/`: `manifest` (köken bilgisi, yayın engelleri) → `parsing`
+  (güvenli dosya okuma, katı UTF-8, CSV/JSON, satır doğrulama; mevcut `normalize_name` ve
+  `normalize_gtin` kullanılır) → `matching` (muhafazakâr katalog eşleştirmesi, çatışma ve
+  belirsizlik tespiti, diff) → `service` (hazırlama, kayıt reddi, onay, işlemsel yayın) →
+  `report` (formül enjeksiyonuna karşı korunmuş CSV raporu). CLI komutları
+  `app/cli/catalog.py` içindedir (`python -m app.cli catalog …`).
+- İçe aktarılan veriler `catalog_import_batches` / `catalog_import_records` hazırlama
+  tablolarında bekler; herkese açık katalog tabloları **yalnızca** onaylı bir toplu işin
+  yayınında değişir. Yayın, onaylı kayıtları katalogun güncel hâliyle yeniden karşılaştırır,
+  toplu iş satırını `SELECT … FOR UPDATE` ile kilitler ve tüm değişiklikleri tek bir
+  savepoint içinde uygular.
+- Denetim kayıtları `catalog_audit_events` tablosuna eklenir (append-only). Yayımlanan GTIN'ler
+  `product_identifiers.source_record_id` / `evidence_reference` ile köken bilgisini taşır; bu
+  alanlar public API şemalarında yoktur.
+- Belge hattı (`ingestion`) değişmeden kullanılır; katalog aktarımı belge doğrulama ve yayın
+  kurallarını atlamaz. Ayrıntılar: [medication-data-onboarding.md](medication-data-onboarding.md).
 
 ### Sağlık Kontrolleri
 

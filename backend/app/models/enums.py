@@ -53,3 +53,73 @@ class AuditAction(StrEnum):
     VERIFIED = "verified"
     PUBLISHED = "published"
     SUPERSEDED = "superseded"
+
+
+# --- Catalogue data onboarding (Milestone 6) ------------------------------------------------
+
+
+class SourceType(StrEnum):
+    """Kind of source an import batch comes from (see docs/medication-data-onboarding.md)."""
+
+    OFFICIAL_REGISTRY_EXPORT = "official_registry_export"
+    OFFICIAL_DOCUMENT = "official_document"
+    LICENSED_DATASET = "licensed_dataset"
+    AUTHORIZATION_HOLDER = "authorization_holder"
+    # Invented records for tests / demonstrations. Never published unless explicitly allowed.
+    FICTIONAL_TEST = "fictional_test"
+
+
+class AuthorizationStatus(StrEnum):
+    """Whether reuse of the source data is authorized (stated in the manifest)."""
+
+    AUTHORIZED = "authorized"
+    PENDING = "pending"
+    NOT_AUTHORIZED = "not_authorized"
+    NOT_APPLICABLE = "not_applicable"  # fictional test data only
+
+
+class ImportBatchStatus(StrEnum):
+    """staged → approved → published, or rejected (terminal) from staged/approved."""
+
+    STAGED = "staged"
+    APPROVED = "approved"
+    PUBLISHED = "published"
+    REJECTED = "rejected"
+
+
+class RecordMatchStatus(StrEnum):
+    """Result of comparing a staged record with the catalogue."""
+
+    NEW_MEDICATION = "new_medication"  # brand (+ manufacturer) not in the catalogue
+    NEW_PRODUCT = "new_product"  # new variant of an existing medication
+    IDENTICAL = "identical"  # nothing would change
+    CHANGED = "changed"  # existing product; reviewable diff
+    CONFLICT = "conflict"  # blocks publication (e.g. GTIN already assigned elsewhere)
+    AMBIGUOUS = "ambiguous"  # cannot be matched safely; must be rejected / resolved
+    INVALID = "invalid"  # publication prerequisites missing (e.g. GTIN evidence)
+
+
+class RecordReviewStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
+class RecordPublishResult(StrEnum):
+    CREATED = "created"
+    UPDATED = "updated"
+    UNCHANGED = "unchanged"
+
+
+class CatalogAuditAction(StrEnum):
+    """Actions recorded in the append-only catalogue import audit log."""
+
+    STAGED = "staged"
+    REIMPORT_IGNORED = "reimport_ignored"
+    SOURCE_AUTHENTICITY_CONFIRMED = "source_authenticity_confirmed"
+    USAGE_AUTHORIZATION_CONFIRMED = "usage_authorization_confirmed"
+    RECORD_APPROVED = "record_approved"
+    RECORD_REJECTED = "record_rejected"
+    BATCH_APPROVED = "batch_approved"
+    BATCH_REJECTED = "batch_rejected"
+    PUBLISHED = "published"

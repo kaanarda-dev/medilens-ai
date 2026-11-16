@@ -14,6 +14,10 @@ EXPECTED_TABLES = {
     "official_documents",
     "document_sections",
     "document_audit_events",
+    # Milestone 6 — catalogue data onboarding (staging, provenance, audit)
+    "catalog_import_batches",
+    "catalog_import_records",
+    "catalog_audit_events",
 }
 
 
@@ -38,6 +42,11 @@ def test_all_expected_tables_are_registered() -> None:
         # Rows that only make sense with their parent are removed together with it.
         ("product_active_ingredients", "product_id", "CASCADE"),
         ("product_identifiers", "product_id", "CASCADE"),
+        # Import provenance and review history can never be deleted as a side effect.
+        ("catalog_import_records", "batch_id", "RESTRICT"),
+        ("catalog_import_records", "published_product_id", "RESTRICT"),
+        ("catalog_audit_events", "batch_id", "RESTRICT"),
+        ("product_identifiers", "source_record_id", "RESTRICT"),
         ("document_sections", "document_id", "CASCADE"),
         # Audit history must never disappear with its document.
         ("document_audit_events", "document_id", "RESTRICT"),

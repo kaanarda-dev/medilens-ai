@@ -1,0 +1,5 @@
+brand_name,strength,pharmaceutical_form,package_description,manufacturer,marketing_status,gtin,gtin_evidence,source_product_reference,source_document_reference,ingredient_1_name,ingredient_1_amount,ingredient_1_unit,ingredient_1_basis,ingredient_2_name,ingredient_2_amount,ingredient_2_unit,ingredient_2_basis
+Pilotamin,10 mg,film kaplı tablet,28 film kaplı tablet,Örnek Pilot İlaç A.Ş. (kurgusal),active,2000001000014,KURGUSAL-LISTE-2026 satır 1 (test kanıtı),KRG-0001,KRG-KUB-0001,Pilotazol,10,mg,1 film kaplı tablet,,,,
+Pilotamin,20 mg,film kaplı tablet,28 film kaplı tablet,Örnek Pilot İlaç A.Ş. (kurgusal),active,2000001000021,KURGUSAL-LISTE-2026 satır 2 (test kanıtı),KRG-0002,,Pilotazol,20,mg,1 film kaplı tablet,,,,
+Şimdikombin,250 mg + 125 mg,tablet,20 tablet,Demo Sağlık Ürünleri Ltd. (kurgusal),,,,KRG-0003,,Kurgamid,250,mg,1 tablet,Demovit,125,mg,1 tablet
+Örnekşurup,100 mg/5 ml,şurup,150 ml şişe,Demo Sağlık Ürünleri Ltd. (kurgusal),active,2000001000038,KURGUSAL-LISTE-2026 satır 4 (test kanıtı),KRG-0004,,Çizgimol,100,mg,5 ml,,,,

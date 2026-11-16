@@ -53,6 +53,12 @@ services:
       INGESTION_MAX_PAGES: ${INGESTION_MAX_PAGES:-200}
       # Inside the container the CLI only reads files from the mounted /imports directory.
       INGESTION_IMPORT_ROOT: /imports
+      # Catalogue onboarding CLI (python -m app.cli catalog …) uses the same mounted directory.
+      CATALOG_IMPORT_MAX_FILE_SIZE_MB: ${CATALOG_IMPORT_MAX_FILE_SIZE_MB:-5}
+      CATALOG_IMPORT_MAX_RECORDS: ${CATALOG_IMPORT_MAX_RECORDS:-5000}
+      CATALOG_IMPORT_ROOT: /imports
+      # Fictional test batches are never published to this database.
+      CATALOG_ALLOW_FICTIONAL_PUBLICATION: "false"
     ports:
       # Exposed on all interfaces so a phone running Expo Go on the same network can reach it.
       - "${API_PORT:-8000}:8000"

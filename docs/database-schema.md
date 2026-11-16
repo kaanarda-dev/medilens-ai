@@ -1,12 +1,13 @@
 # Veritabanı Şeması
 
-Bu belge, ilaç bilgi veritabanını açıklar. Şema PostgreSQL üzerinde çalışır ve iki Alembic
+Bu belge, ilaç bilgi veritabanını açıklar. Şema PostgreSQL üzerinde çalışır ve üç Alembic
 migrasyonuyla oluşturulur:
 
 | Migrasyon | Kilometre taşı | İçerik |
 |-----------|----------------|--------|
 | `0001_initial_medication_schema` | 1 | Yedi katalog ve belge tablosu |
 | `0002_document_ingestion_audit` | 3 | Belge içe aktarma için köken/denetim alanları ve `document_audit_events` tablosu ([document-ingestion.md](document-ingestion.md)) |
+| `0003_catalog_data_onboarding` | 6 | Katalog verisi aktarımı için hazırlama, köken, inceleme ve denetim tabloları; GTIN köken alanları ([medication-data-onboarding.md](medication-data-onboarding.md)) |
 
 > Veritabanında **hasta verisi, kullanıcı ilaç geçmişi veya tıbbi görüntü yoktur.** Şema
 > yalnızca ilaç ürünlerini ve resmî bilgi belgelerini modellemektedir. Şu anda içinde
@@ -146,6 +147,37 @@ doğrulandıktan sonra **14 haneye** (GTIN-14) tamamlanarak saklanır; böylece 
 `8699...` ile GTIN-14 `08699...` aynı değer olur. `(identifier_type, identifier_value)`
 benzersizdir: bir GTIN yalnızca tek bir ürüne ait olabilir. GS1 DataMatrix içindeki seri
 numarası, parti/lot numarası ve son kullanma tarihi **saklanmaz**.
+
+Köken alanları (migrasyon `0003`): `source_record_id` (GTIN'i yayımlayan onaylı hazırlama
+kaydı, `ON DELETE RESTRICT`) ve `evidence_reference` (GTIN–ürün atamasının kaynak kanıtı).
+Katalog aktarımıyla gelmeyen tanımlayıcılarda ikisi de boştur; `source_record_id` doluysa
+kanıt zorunludur (`ck_product_identifiers_imported_requires_evidence`). Bu alanlar public
+API'de gösterilmez.
+
+### `catalog_import_batches`
+Bir kaynak dosya + manifest = bir toplu iş (migrasyon `0003`). Köken (kurum, başlık, URL,
+yayın ve edinme tarihi, kaynak türü, özgün dosya adı, dosya ve manifest SHA-256), kullanım
+izni durumu ve referansı, operatör, inceleme kararları (kaynak gerçekliği, kullanım yetkisi,
+onay, yayın, ret — kim ve ne zaman) ve durum (`staged`, `approved`, `published`, `rejected`).
+`batch_reference` benzersizdir. Kısıtlar: onay/yayın için üç kararın tamamı; gerçek veri
+yalnızca `authorized` iken (kurgusal test verisi yalnızca `not_applicable` iken)
+onaylanabilir/yayımlanabilir; yayın ve ret bilgileri eksiksiz olmalıdır.
+
+### `catalog_import_records`
+Hazırlanan ürün kayıtları (verildiği gibi): marka, üretici, etki gücü, form, ambalaj,
+pazarlama durumu, etkin maddeler (JSONB), GTIN (GTIN-14) ve kanıtı, kaynak ürün/belge
+referansları, kayıt özeti. Hesaplanan inceleme verisi: eşleşme durumu, eşleşen ilaç/ürün,
+sorunlar (JSONB), diff (JSONB), kayıt kararı (`pending`, `approved`, `rejected` + gerekçe),
+yayın sonucu (`created`, `updated`, `unchanged`) ve yayımlanan ürün. Bir toplu işte aynı GTIN
+iki kez olamaz (kısmi benzersiz indeks); onaylı GTIN kaydı kanıt içermelidir. Satırlar
+silinmez; reddedilenlerin geçmişi korunur.
+
+### `catalog_audit_events`
+Toplu iş (ve isteğe bağlı olarak kayıt) için yalnızca eklemeli denetim kaydı: `staged`,
+`reimport_ignored`, `source_authenticity_confirmed`, `usage_authorization_confirmed`,
+`record_approved`, `record_rejected`, `batch_approved`, `batch_rejected`, `published`.
+`details` sayılar, satır numaraları, kararlar ve gerekçeler içerir; kaynak kayıtların tamamını
+içermez.
 
 ### `official_documents`
 KÜB (Kısa Ürün Bilgisi) ve KT (Kullanma Talimatı) belge sürümleri.

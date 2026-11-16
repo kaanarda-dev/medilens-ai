@@ -74,11 +74,21 @@ class Settings(BaseSettings):
     # When set, the CLI only reads PDF files located inside this directory.
     ingestion_import_root: Path | None = None
 
+    # --- Catalogue data onboarding (administrative CLI) ---------------------------------
+    catalog_import_max_file_size_mb: int = Field(default=5, ge=1, le=100)
+    catalog_import_max_records: int = Field(default=5000, ge=1, le=100_000)
+    # When set, the CLI only reads data and manifest files located inside this directory.
+    catalog_import_root: Path | None = None
+    # Fictional test batches may only be published where this is explicitly enabled
+    # (isolated test / demo databases). Keep it false for development and production data.
+    catalog_allow_fictional_publication: bool = False
+
     @field_validator(
         "database_url",
         "postgres_password",
         "api_docs_enabled",
         "ingestion_import_root",
+        "catalog_import_root",
         mode="before",
     )
     @classmethod

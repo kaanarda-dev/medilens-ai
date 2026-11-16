@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "batch_id": "FICTIONAL-DEMO-001",
+  "operator": "Kurgusal Operatör (test)",
+  "source": {
+    "organization": "Kurgusal Kaynak Kurumu (fictional — not a real organization)",
+    "title": "Kurgusal ürün listesi — yalnızca test ve gösterim amaçlıdır",
+    "url": "https://example.invalid/kurgusal/urun-listesi.csv",
+    "publication_date": "2026-01-15",
+    "type": "fictional_test",
+    "acquired_on": "2026-11-16",
+    "original_filename": "fictional_products.csv",
+    "sha256": "62e538927baf2bb932b00c4fc0760586dad7ff42a12716906ff117fb0617c455"
+  },
+  "authorization": {
+    "status": "not_applicable",
+    "reference": "Kurgusal veri; yeniden kullanım izni gerekmez."
+  },
+  "notes": "EXPLICITLY FICTIONAL: every brand, manufacturer, ingredient and GTIN is invented. GTINs use the GS1 restricted-circulation prefix 20."
+}

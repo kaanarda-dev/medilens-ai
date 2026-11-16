@@ -5,6 +5,8 @@ Usage::
     python -m app.cli documents import FILE.pdf --actor "Ad Soyad" [options]
     python -m app.cli documents list | preview | export-sections | replace-sections
     python -m app.cli documents update | verify | publish
+    python -m app.cli catalog validate | import | list-batches | preview | diff
+    python -m app.cli catalog reject | approve | publish | evidence   (see app/cli/catalog.py)
 
 Every command runs in a single database transaction: it is committed only if the command
 succeeds and rolled back completely otherwise. Exit codes: 0 success, 1 the operation was
@@ -23,9 +25,12 @@ from typing import Any, TextIO
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.cli.catalog import add_catalog_commands
 from app.core.config import Settings, get_settings
 from app.db.session import create_db_engine, create_session_factory
 from app.models import DocumentStatus, DocumentType, OfficialDocument
+from app.services.catalog_import.errors import RecordValidationError
+from app.services.catalog_import.service import CatalogImportService, CatalogLimits
 from app.services.ingestion.errors import IngestionError
 from app.services.ingestion.service import (
     DocumentIngestionService,
@@ -416,6 +421,8 @@ def build_parser() -> argparse.ArgumentParser:
     pub.add_argument("document_id", type=uuid.UUID)
     pub.add_argument("--actor", required=True)
     pub.add_argument("--confirm", action="store_true", help="Required: confirm publication.")
+
+    add_catalog_commands(groups)
     return parser
 
 
@@ -427,6 +434,26 @@ def _limits(settings: Settings) -> FileLimits:
     )
 
 
+def _catalog_limits(settings: Settings) -> CatalogLimits:
+    return CatalogLimits(
+        max_bytes=settings.catalog_import_max_file_size_mb * 1024 * 1024,
+        max_records=settings.catalog_import_max_records,
+        import_root=settings.catalog_import_root,
+        allow_fictional_publication=settings.catalog_allow_fictional_publication,
+    )
+
+
+MAX_PRINTED_ROW_ERRORS = 50
+
+
+def _use_utf8_console() -> None:
+    """Print Turkish text correctly on consoles whose default encoding is not UTF-8 (Windows)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -435,6 +462,8 @@ def main(
     out: TextIO | None = None,
     err: TextIO | None = None,
 ) -> int:
+    if out is None or err is None:
+        _use_utf8_console()
     out = out or sys.stdout
     err = err or sys.stderr
     args = build_parser().parse_args(argv)
@@ -448,8 +477,19 @@ def main(
         session_factory = create_session_factory(engine)
     try:
         with session_factory() as session, session.begin():
-            service = DocumentIngestionService(session, _limits(settings))
+            service: Any
+            if args.group == "catalog":
+                service = CatalogImportService(session, _catalog_limits(settings))
+            else:
+                service = DocumentIngestionService(session, _limits(settings))
             return args.handler(service, args, out)
+    except RecordValidationError as exc:
+        err.write(f"Error [{exc.code}]: {exc}\n")
+        for row_error in exc.errors[:MAX_PRINTED_ROW_ERRORS]:
+            err.write(f"  row {row_error.row}, {row_error.field}: {row_error.message}\n")
+        if len(exc.errors) > MAX_PRINTED_ROW_ERRORS:
+            err.write(f"  … and {len(exc.errors) - MAX_PRINTED_ROW_ERRORS} more\n")
+        return 1
     except IngestionError as exc:
         err.write(f"Error [{exc.code}]: {exc}\n")
         return 1

@@ -47,9 +47,14 @@ def safe_filename(name: str) -> str:
     return _UNSAFE_FILENAME_CHARS.sub("", Path(name).name)[:255]
 
 
-def resolve_input_path(path: Path, import_root: Path | None = None) -> Path:
+def resolve_input_path(
+    path: Path,
+    import_root: Path | None = None,
+    allowed_suffixes: tuple[str, ...] = (".pdf",),
+) -> Path:
+    """Resolve a local input file safely (no symlinks, inside ``import_root``, regular file)."""
     if path.is_symlink():
-        raise InvalidFileError("Symbolic links are not accepted; supply the PDF file itself.")
+        raise InvalidFileError("Symbolic links are not accepted; supply the file itself.")
     try:
         resolved = path.resolve(strict=True)
     except (FileNotFoundError, OSError) as exc:
@@ -60,8 +65,9 @@ def resolve_input_path(path: Path, import_root: Path | None = None) -> Path:
             raise InvalidFileError("The file is outside the configured import directory.")
     if not resolved.is_file():
         raise InvalidFileError("Not a regular file.")
-    if resolved.suffix.lower() != ".pdf":
-        raise InvalidFileError("Unsupported file type: a .pdf file is required.")
+    if resolved.suffix.lower() not in allowed_suffixes:
+        expected = " or ".join(allowed_suffixes)
+        raise InvalidFileError(f"Unsupported file type: a {expected} file is required.")
     return resolved
 
 

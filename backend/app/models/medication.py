@@ -181,15 +181,24 @@ class ProductIdentifier(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     GTINs are stored normalized to 14 digits (GTIN-14) so that EAN-13 "869..." and
     GTIN-14 "0869..." map to the same value. Serial numbers, batch/lot numbers and
     expiry dates from GS1 DataMatrix codes are intentionally not stored.
+
+    Identifiers published by the catalogue onboarding workflow keep their provenance:
+    ``source_record_id`` points to the approved staged record and ``evidence_reference``
+    cites the source evidence for the GTIN-to-product assignment.
     """
 
     __tablename__ = "product_identifiers"
     __table_args__ = (
         UniqueConstraint("identifier_type", "identifier_value"),
         Index(None, "product_id"),
+        Index(None, "source_record_id"),
         CheckConstraint(
             "identifier_type <> 'gtin' OR identifier_value ~ '^[0-9]{14}$'",
             name="gtin_format",
+        ),
+        CheckConstraint(
+            "source_record_id IS NULL OR evidence_reference IS NOT NULL",
+            name="imported_requires_evidence",
         ),
     )
 
@@ -200,5 +209,14 @@ class ProductIdentifier(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         constrained_enum(IdentifierType, "identifier_type")
     )
     identifier_value: Mapped[str] = mapped_column(String(64))
+    # Provenance of identifiers published through catalogue onboarding (NULL otherwise).
+    source_record_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "catalog_import_records.id",
+            ondelete="RESTRICT",
+            name="fk_product_identifiers_source_record_id",
+        )
+    )
+    evidence_reference: Mapped[str | None] = mapped_column(String(500))
 
     product: Mapped[MedicationProduct] = relationship(back_populates="identifiers")
