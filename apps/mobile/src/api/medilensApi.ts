@@ -26,8 +26,9 @@ export function createMedilensApi(client: HttpClient = apiClient) {
       client.get<MedicationDetailResponse>(`/medicines/${id(medicationId)}`),
     getProduct: (productId: string) =>
       client.get<ProductDetailResponse>(`/products/${id(productId)}`),
-    getProductByGtin: (gtin: string) =>
-      client.get<ProductDetailResponse>(`/products/by-gtin/${id(gtin)}`),
+    /** `signal` lets the barcode scanner cancel a lookup (navigation, rescan). */
+    getProductByGtin: (gtin: string, options: { signal?: AbortSignal } = {}) =>
+      client.get<ProductDetailResponse>(`/products/by-gtin/${id(gtin)}`, { signal: options.signal }),
     getProductDocuments: (productId: string, documentType?: DocumentType) =>
       client.get<ProductDocumentsResponse>(`/products/${id(productId)}/documents`, {
         query: { document_type: documentType },

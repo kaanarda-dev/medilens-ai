@@ -1,9 +1,10 @@
-import { router } from 'expo-router';
-import { Keyboard as KeyboardIcon, ScanBarcode, X, Zap } from 'lucide-react-native';
-import { useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { CameraView } from 'expo-camera';
+import { router, useFocusEffect } from 'expo-router';
+import { CameraOff, Keyboard as KeyboardIcon, X, Zap, ZapOff } from 'lucide-react-native';
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, StyleSheet, TextInput, View } from 'react-native';
 
-import type { ProductDetailResponse } from '@/api/types';
+import { goBackOr } from '@/components/AppHeader';
 import { AppButton } from '@/components/AppButton';
 import { AppText } from '@/components/AppText';
 import { CameraOverlay } from '@/components/CameraOverlay';
@@ -11,71 +12,122 @@ import { Chip } from '@/components/Chip';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { IconButton } from '@/components/IconButton';
 import { DataMatrixIllustration } from '@/components/illustrations';
+import { AUTHENTICITY_NOTE, ScanResultSheet } from '@/components/ScanResultSheet';
 import { Screen } from '@/components/Screen';
 import { Segmented } from '@/components/Segmented';
-import { WarningCard } from '@/components/WarningCard';
-import { goBackOr } from '@/components/AppHeader';
-import { useCatalog } from '@/data/catalog';
 import { DEMO_GTIN } from '@/data/demo/demoData';
-import { normalizeGtin } from '@/data/gtin';
-import { ApiError } from '@/lib/http';
+import { SUPPORTED_BARCODE_TYPES } from '@/features/barcode/gs1';
+import { NOT_FOUND_TITLE } from '@/features/barcode/lookup';
+import { useBarcodeScanner } from '@/features/barcode/useBarcodeScanner';
+import type { ScannerStatus } from '@/features/barcode/scannerMachine';
 import { useSettings } from '@/settings/SettingsProvider';
-import type { DataMode } from '@/settings/SettingsProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 import { MAX_FONT_SCALE, fontFamily, palette, radius, space, type } from '@/theme/tokens';
 
-type Found = { product: ProductDetailResponse; mode: DataMode; gtin: string };
+const BARCODE_SETTINGS = { barcodeTypes: [...SUPPORTED_BARCODE_TYPES] };
 
-const AUTHENTICITY_NOTE =
-  'Barkod okuma, ürünün orijinal olduğunu doğrulamaz ve İlaç Takip Sistemi (İTS) sorgusu değildir.';
+const INSTRUCTIONS: Partial<Record<ScannerStatus, { title: string; body: string }>> = {
+  idle: { title: 'Kamera hazırlanıyor…', body: 'Karekodu okumak için kamera erişimi gerekir. Görüntü kaydedilmez.' },
+  requesting_permission: {
+    title: 'Kamera izni bekleniyor',
+    body: 'Karekodu okumak için kamera erişimi gerekir. Görüntü kaydedilmez veya gönderilmez.',
+  },
+  camera_unavailable: {
+    title: 'Kamera başlatılamadı',
+    body: 'Kamera şu anda kullanılamıyor. Yeniden başlatmayı deneyebilir veya barkodu elle girebilirsiniz.',
+  },
+  processing: { title: 'Ürün aranıyor…', body: 'Kod çözüldü. Ürün numarası (GTIN) katalogda aranıyor.' },
+};
 
-/** 07 · Barkod Tarayıcı. Camera decoding is not implemented: "Demo" read + real manual lookup. */
+const SCANNING_INSTRUCTION = {
+  title: 'Karekodu çerçevenin ortasına getirin.',
+  body: 'Karekod genellikle kutunun yan yüzündedir. Telefonu 10–20 cm uzakta sabit tutun.',
+};
+
+/**
+ * 07 · Barkod Tarayıcı — real camera (expo-camera CameraView) reading GS1 DataMatrix and EAN-13.
+ * The preview lives inside the design's scan frame; everything else keeps the Claude Design
+ * layout. Lookups go through the shared GTIN service (camera, manual entry and demo action).
+ */
 export default function BarcodeScreen() {
   const { colors } = useTheme();
   const { settings } = useSettings();
-  const demoCatalog = useCatalog('demo');
-  const activeCatalog = useCatalog(settings.dataMode);
+  const scanner = useBarcodeScanner(settings.dataMode);
+  const { status, state, permission } = scanner;
+  const flow = state.flow;
 
-  const [found, setFound] = useState<Found | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
   const [gtinInput, setGtinInput] = useState('');
-  const [manualMessage, setManualMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [validationMessage, setValidationMessage] = useState<string | null>(null);
+  const [torch, setTorch] = useState(false);
+  const [cameraKey, setCameraKey] = useState(0);
 
-  const demoRead = async () => {
-    setBusy(true);
-    try {
-      const product = await demoCatalog.getProductByGtin(DEMO_GTIN);
-      setFound({ product, mode: 'demo', gtin: DEMO_GTIN });
-    } finally {
-      setBusy(false);
-    }
+  // Never leave the torch on when the screen loses focus.
+  useFocusEffect(useCallback(() => () => setTorch(false), []));
+
+  const cameraMounted = scanner.cameraAllowed && status !== 'camera_unavailable';
+  const cameraLive = cameraMounted && state.camera === 'ready';
+  const scanning = status === 'scanning';
+  const processing = flow.status === 'processing';
+
+  const manualFlow = flow.status !== 'ready' && flow.origin === 'manual' ? flow : null;
+  const manualVisible = manualOpen && flow.status !== 'product_found';
+  const resultFlow =
+    flow.status === 'ready' || flow.status === 'processing' || (manualFlow && flow.status !== 'product_found')
+      ? null
+      : flow;
+
+  let manualMessage = validationMessage;
+  if (!manualMessage && manualFlow) {
+    if (manualFlow.status === 'product_not_found') manualMessage = NOT_FOUND_TITLE;
+    else if (manualFlow.status === 'network_error' || manualFlow.status === 'invalid_code') manualMessage = manualFlow.message;
+  }
+
+  const openManual = () => {
+    scanner.rescan();
+    setValidationMessage(null);
+    setManualOpen(true);
   };
 
-  const lookupManual = async () => {
-    const result = normalizeGtin(gtinInput);
-    if (!result.ok) {
-      setManualMessage(result.message);
-      return;
-    }
-    setBusy(true);
-    setManualMessage(null);
-    try {
-      const product = await activeCatalog.getProductByGtin(result.value);
-      setManualOpen(false);
-      setFound({ product, mode: activeCatalog.mode, gtin: result.value });
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) {
-        setManualMessage('Bu GTIN ile kayıtlı bir ürün bulunamadı.');
-      } else if (error instanceof ApiError && error.status === 422) {
-        setManualMessage('GTIN geçersiz.');
-      } else {
-        setManualMessage('Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.');
-      }
-    } finally {
-      setBusy(false);
-    }
+  const closeManual = () => {
+    setManualOpen(false);
+    scanner.rescan();
   };
+
+  const submitManual = () => {
+    setValidationMessage(scanner.submitManual(gtinInput));
+  };
+
+  const openProduct = () => {
+    if (flow.status !== 'product_found') return;
+    const { product, mode } = flow;
+    setManualOpen(false);
+    scanner.rescan();
+    router.push({ pathname: '/product/[id]', params: { id: product.id, source: mode } });
+  };
+
+  const goSearch = () => {
+    setManualOpen(false);
+    scanner.rescan();
+    router.push('/search');
+  };
+
+  const restartCamera = () => {
+    scanner.restartCamera();
+    setCameraKey((key) => key + 1);
+  };
+
+  const instruction =
+    status === 'permission_denied'
+      ? {
+          title: 'Kamera izni verilmedi',
+          body: permission?.canAskAgain
+            ? 'Barkodu taramak için kamera iznine ihtiyaç var. Dilerseniz barkodu elle de girebilirsiniz.'
+            : 'İzin daha önce reddedildi. Ayarlar’dan MediLens AI için kamerayı açabilir veya barkodu elle girebilirsiniz.',
+        }
+      : (INSTRUCTIONS[status] ?? SCANNING_INSTRUCTION);
+
+  const modeLabel = settings.dataMode === 'api' ? 'MediLens veri tabanında aranır' : 'Demo kataloğunda aranır';
 
   return (
     <Screen scroll={false} background={colors.camera.bg} padded={false}>
@@ -85,11 +137,20 @@ export default function BarcodeScreen() {
           <AppText variant="h2" color={colors.camera.text} align="center" accessibilityRole="header">
             Barkod Tara
           </AppText>
-          <AppText variant="bodySm" color={colors.camera.textSecondary} align="center">
-            Demo · kamera görüntüsü simüle
+          <AppText variant="bodySm" color={colors.camera.textSecondary} align="center" testID="barcode-mode">
+            {settings.dataMode === 'demo' ? 'Demo modu · ' : ''}
+            {modeLabel}
           </AppText>
         </View>
-        <IconButton icon={Zap} label="Flaş" tone="overlay" disabled accessibilityHint="Gerçek kamera kullanılmadığı için flaş kapalıdır" />
+        <IconButton
+          icon={torch ? ZapOff : Zap}
+          label={torch ? 'Flaşı kapat' : 'Flaşı aç'}
+          tone="overlay"
+          disabled={!cameraLive}
+          accessibilityHint={cameraLive ? undefined : 'Kamera açık olmadığında flaş kullanılamaz'}
+          onPress={() => setTorch((on) => !on)}
+          testID="barcode-torch"
+        />
       </View>
 
       <View style={styles.segment}>
@@ -106,46 +167,100 @@ export default function BarcodeScreen() {
       </View>
 
       <View style={styles.viewfinder}>
-        <CameraOverlay mode="barcode">
-          <View style={[styles.code, { backgroundColor: palette.paper }]}>
-            <DataMatrixIllustration size={140} />
+        <CameraOverlay mode="barcode" animating={scanning && cameraLive}>
+          <View style={[styles.preview, { backgroundColor: cameraMounted ? colors.camera.bg : palette.paper }]}>
+            {cameraMounted ? (
+              <CameraView
+                key={cameraKey}
+                style={StyleSheet.absoluteFill}
+                facing="back"
+                enableTorch={torch && cameraLive}
+                barcodeScannerSettings={BARCODE_SETTINGS}
+                onBarcodeScanned={scanning && !manualOpen ? scanner.onBarcodeScanned : undefined}
+                onCameraReady={scanner.onCameraReady}
+                onMountError={scanner.onCameraError}
+                accessibilityLabel="Kamera önizlemesi"
+                testID="barcode-camera"
+              />
+            ) : status === 'permission_denied' || status === 'camera_unavailable' ? (
+              <View style={styles.centered} testID="barcode-camera-off">
+                <CameraOff size={44} color={colors.text.muted} />
+              </View>
+            ) : (
+              <View style={styles.centered}>
+                <DataMatrixIllustration size={140} />
+              </View>
+            )}
+            {(cameraMounted && !cameraLive) || processing || status === 'idle' || status === 'requesting_permission' ? (
+              <View style={[styles.centered, { backgroundColor: colors.scrim }]}>
+                <ActivityIndicator
+                  color={palette.teal500}
+                  size="large"
+                  accessibilityLabel={processing ? 'Ürün aranıyor' : 'Kamera hazırlanıyor'}
+                  testID={processing ? 'barcode-processing' : 'barcode-camera-starting'}
+                />
+              </View>
+            ) : null}
           </View>
         </CameraOverlay>
         <View style={styles.chips}>
           <Chip label="GS1 DataMatrix (Karekod)" tone="accent" />
           <Chip label="EAN-13" tone="subtle" />
         </View>
-        <AppText variant="title" weight={fontFamily.bold} color={colors.camera.text} align="center" style={styles.instruction}>
-          Karekodu çerçevenin ortasına getirin.
+        <AppText
+          variant="title"
+          weight={fontFamily.bold}
+          color={colors.camera.text}
+          align="center"
+          style={styles.instruction}
+          accessibilityLiveRegion="polite"
+          testID="barcode-instruction"
+        >
+          {instruction.title}
         </AppText>
         <AppText variant="bodySm" color={colors.camera.textSecondary} align="center">
-          Karekod genellikle kutunun yan yüzündedir. Telefonu 10–20 cm uzakta sabit tutun.
+          {instruction.body}
         </AppText>
       </View>
 
       <View style={styles.bottom}>
-        <AppButton label="Demo: Kodu okut" variant="hero" loading={busy && !manualOpen} onPress={demoRead} testID="barcode-demo-read" />
-        <AppButton
-          label="Barkodu elle gir"
-          icon={KeyboardIcon}
-          variant="camera"
-          onPress={() => {
-            setManualMessage(null);
-            setManualOpen(true);
-          }}
-          testID="barcode-manual"
-        />
+        {status === 'permission_denied' ? (
+          <AppButton
+            label={permission?.canAskAgain ? 'Kamera izni ver' : 'Ayarları aç'}
+            variant="hero"
+            onPress={() => void scanner.askPermission()}
+            testID="barcode-permission"
+          />
+        ) : null}
+        {status === 'camera_unavailable' ? (
+          <AppButton label="Kamerayı yeniden başlat" variant="hero" onPress={restartCamera} testID="barcode-camera-restart" />
+        ) : null}
+        {processing && !manualOpen ? (
+          <AppButton label="İptal" variant="camera" onPress={scanner.cancel} testID="barcode-cancel" />
+        ) : (
+          <>
+            <AppButton label="Barkodu elle gir" icon={KeyboardIcon} variant="camera" onPress={openManual} testID="barcode-manual" />
+            <AppButton
+              label="Demo: kurgusal ürün kodunu okut"
+              variant="camera"
+              size="md"
+              onPress={() => scanner.demoRead(DEMO_GTIN)}
+              accessibilityHint="Kamera kullanılmaz; demo kataloğundaki kurgusal ürün açılır"
+              testID="barcode-demo-read"
+            />
+          </>
+        )}
       </View>
 
       <ConfirmDialog
-        visible={manualOpen}
+        visible={manualVisible}
         variant="sheet"
         title="Barkodu elle girin"
         primaryLabel="Ürünü bul"
         secondaryLabel="Vazgeç"
-        primaryDisabled={busy || gtinInput.trim().length === 0}
-        onPrimary={lookupManual}
-        onDismiss={() => setManualOpen(false)}
+        primaryDisabled={processing || gtinInput.trim().length === 0}
+        onPrimary={submitManual}
+        onDismiss={closeManual}
       >
         <AppText variant="bodySm" color={colors.text.secondary}>
           Kutudaki 8, 12, 13 veya 14 haneli numarayı girin.{' '}
@@ -155,9 +270,13 @@ export default function BarcodeScreen() {
         </AppText>
         <TextInput
           value={gtinInput}
-          onChangeText={(text) => setGtinInput(text.replace(/[^0-9]/g, ''))}
+          onChangeText={(text) => {
+            setGtinInput(text.replace(/[^0-9]/g, ''));
+            setValidationMessage(null);
+          }}
           keyboardType="number-pad"
           maxLength={14}
+          editable={!processing}
           placeholder="GTIN (8–14 hane)"
           placeholderTextColor={colors.text.muted}
           accessibilityLabel="GTIN numarası"
@@ -165,46 +284,36 @@ export default function BarcodeScreen() {
           style={[type.body, styles.input, { borderColor: colors.border.strong, color: colors.text.primary, backgroundColor: colors.bg.base }]}
           testID="gtin-input"
         />
+        {processing ? <ActivityIndicator color={colors.accent.text} accessibilityLabel="Ürün aranıyor" testID="gtin-processing" /> : null}
         {manualMessage ? (
           <AppText variant="bodySm" color={colors.status.error.fg} accessibilityRole="alert" testID="gtin-message">
             {manualMessage}
           </AppText>
+        ) : null}
+        {manualFlow?.status === 'product_not_found' ? (
+          <AppText variant="caption" color={colors.text.secondary}>
+            Bu, ürünün sahte veya güvensiz olduğu anlamına gelmez; kayıt henüz veri tabanımızda yok.
+          </AppText>
+        ) : null}
+        {manualFlow?.status === 'product_not_found' ? (
+          <AppButton label="İlaç adıyla ara" variant="text" size="sm" onPress={goSearch} testID="gtin-search" />
         ) : null}
         <AppText variant="caption" color={colors.text.secondary}>
           {AUTHENTICITY_NOTE}
         </AppText>
       </ConfirmDialog>
 
-      <ConfirmDialog
-        visible={found !== null}
-        variant="sheet"
-        title={found?.mode === 'demo' ? 'Barkod okundu (demo)' : 'Ürün bulundu'}
-        primaryLabel="Ürün bilgisini aç"
-        secondaryLabel="Kapat"
-        onPrimary={() => {
-          if (!found) return;
-          setFound(null);
-          router.push({ pathname: '/product/[id]', params: { id: found.product.id, source: found.mode } });
+      <ScanResultSheet
+        flow={resultFlow}
+        onOpenProduct={openProduct}
+        onRescan={() => {
+          setManualOpen(false);
+          scanner.rescan();
         }}
-        onDismiss={() => setFound(null)}
-      >
-        {found ? (
-          <View style={styles.foundBody}>
-            <View style={styles.foundRow}>
-              <ScanBarcode size={20} color={colors.accent.text} />
-              <AppText variant="body" weight={fontFamily.semibold} style={styles.flex}>
-                {found.product.brand_name} {found.product.strength} · {found.product.pharmaceutical_form}
-              </AppText>
-            </View>
-            <AppText variant="caption" color={colors.text.secondary}>
-              GTIN {found.gtin} {found.mode === 'demo' ? '· kurgusal demo kaydı' : '· MediLens veri tabanı kaydı'}
-            </AppText>
-            <WarningCard tone="info" inline title="Not:">
-              {AUTHENTICITY_NOTE}
-            </WarningCard>
-          </View>
-        ) : null}
-      </ConfirmDialog>
+        onRetry={scanner.retry}
+        onManual={openManual}
+        onSearch={goSearch}
+      />
     </Screen>
   );
 }
@@ -214,12 +323,10 @@ const styles = StyleSheet.create({
   headerTitle: { flex: 1 },
   segment: { alignSelf: 'center', width: 170, marginTop: space.xl },
   viewfinder: { alignItems: 'center', marginTop: space.x3, paddingHorizontal: space.xl, gap: space.sm },
-  code: { flex: 1, margin: 10, borderRadius: radius.xl, alignItems: 'center', justifyContent: 'center' },
+  preview: { flex: 1, margin: 10, borderRadius: radius.xl, overflow: 'hidden' },
+  centered: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
   chips: { flexDirection: 'row', gap: space.sm, marginTop: space.lg },
   instruction: { marginTop: space.md },
   bottom: { marginTop: 'auto', paddingHorizontal: space.xl, paddingBottom: space.xl, gap: space.md },
   input: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: space.lg, minHeight: 52 },
-  foundBody: { gap: space.sm },
-  foundRow: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
-  flex: { flex: 1 },
 });

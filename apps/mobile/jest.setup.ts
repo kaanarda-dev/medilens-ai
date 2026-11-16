@@ -15,7 +15,11 @@ jest.mock('expo-image-picker', () => ({
   launchImageLibraryAsync: jest.fn(async () => ({ canceled: true, assets: null })),
 }));
 
+// Camera hardware is simulated; tests drive permissions and scan events via `cameraMock`.
+jest.mock('expo-camera', () => require('./src/__tests__/expoCameraMock'));
+
 // Every test must mock network calls explicitly.
 beforeEach(() => {
+  require('./src/__tests__/expoCameraMock').cameraMock.reset();
   globalThis.fetch = jest.fn(() => Promise.reject(new Error('Unexpected network request in test'))) as jest.Mock;
 });

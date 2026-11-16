@@ -6,11 +6,13 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 > **Önemli:** MediLens AI bir **ilaç bilgilendirme** uygulamasıdır. Tanı koymaz, tedavi
 > önermez ve hekim ya da eczacı görüşünün yerine geçmez.
 
-> **Proje durumu:** Kilometre Taşı 0–4 tamamlandı: altyapı, ilaç veritabanı, salt okunur API,
-> yerel KÜB/KT PDF içe aktarma + insan doğrulaması ve Claude Design tasarımlarından uygulanan
-> mobil arayüz. Mobil uygulamada arama, ilaç/ürün ayrıntısı ve resmi belge görüntüleme gerçek
-> API ile çalışır; **fotoğrafla tanıma, kamera ile barkod okuma ve yapay zekâ asistanı yalnızca
-> açıkça etiketli demo** olarak çalışır. Veritabanında gerçek ilaç verisi yoktur.
+> **Proje durumu:** Kilometre Taşı 0–5 tamamlandı: altyapı, ilaç veritabanı, salt okunur API,
+> yerel KÜB/KT PDF içe aktarma + insan doğrulaması, Claude Design tasarımlarından uygulanan
+> mobil arayüz ve **gerçek kamera ile GS1 DataMatrix / EAN-13 barkod okuma**. Mobil uygulamada
+> arama, ilaç/ürün ayrıntısı, resmi belge görüntüleme ve barkod/GTIN sorgusu gerçek API ile
+> çalışır; **fotoğrafla tanıma ve yapay zekâ asistanı yalnızca açıkça etiketli demo** olarak
+> çalışır. Veritabanında gerçek ilaç verisi yoktur. Barkod okuma ürünün orijinal olduğunu
+> doğrulamaz ve İTS'ye bağlanmaz.
 
 ---
 
@@ -42,7 +44,7 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 | # | Özellik | Açıklama | Durum |
 |---|---------|----------|-------|
 | 1 | Fotoğrafla ilaç tanıma | İlaç ambalajının fotoğrafından ilacı tanımlama | Planlandı |
-| 2 | Barkodla tanıma | GS1 DataMatrix ve EAN barkodlarını okuyup doğrulanmış kayıtlarla eşleştirme | Planlandı |
+| 2 | Barkodla tanıma | GS1 DataMatrix ve EAN barkodlarını okuyup doğrulanmış kayıtlarla eşleştirme | Uygulandı (KT 5) — veri tabanı henüz boş |
 | 3 | Resmî ilaç bilgileri | Resmî KÜB/KT belgelerine dayanan, anlaşılır ilaç bilgisi sunma | Planlandı |
 | 4 | Yapay zekâ ilaç asistanı | Kaynak gösteren, RAG (retrieval-augmented generation) tabanlı soru-cevap | Planlandı |
 
@@ -324,8 +326,16 @@ Ayarlar (açık / koyu / sistem teması). Ayrıntılar: **[docs/mobile-frontend.
   asla sessizce yerine konmaz.
 - **Demo modu** (Ayarlar → Veri kaynağı): Tamamen kurgusal bir katalog (ör. Kurgulin) ile
   arayüzü denemek içindir; her ekranda "Demo" rozeti bulunur.
-- Fotoğrafla tanıma, kamera ile barkod okuma ve asistan bu sürümde her iki modda da demo olarak
-  çalışır ve öyle etiketlenir. Barkod okuma ürünün orijinal olduğunu doğrulamaz.
+- **Barkod Tarayıcı** gerçek kamerayla (`expo-camera`) GS1 DataMatrix (karekod) ve EAN-13
+  okur, yalnızca GTIN'i çıkarır ve `GET /api/v1/products/by-gtin/{gtin}` ile sorgular. Seri,
+  parti ve son kullanma bilgisi saklanmaz, loglanmaz, gönderilmez. Barkod okuma ürünün orijinal
+  olduğunu doğrulamaz ve İTS sorgusu değildir. Ayrıntılar:
+  **[docs/barcode-scanning.md](docs/barcode-scanning.md)**.
+- Kamera izni ve `app.json` izin ayarlarının uygulanması için bir **geliştirme derlemesi**
+  önerilir: `npx expo run:android` (Android SDK gerekir) veya
+  `npx eas-cli@latest build --profile development`.
+- Fotoğrafla tanıma ve asistan bu sürümde her iki modda da demo olarak çalışır ve öyle
+  etiketlenir.
 
 `EXPO_PUBLIC_API_BASE_URL` değerleri:
 
@@ -517,7 +527,8 @@ medilens-ai/
 │       │   ├── api/             # OpenAPI'den alınan tipler + 6 uç nokta servisi
 │       │   ├── components/      # Tasarım sistemi bileşenleri
 │       │   ├── data/            # Veri kaynağı seçimi (API / demo), demo/ kurgusal katalog, GTIN
-│       │   ├── features/        # Demo tanıma, demo asistan, belge bölümü eşlemesi
+│       │   ├── features/        # barcode/ (GS1 ayrıştırıcı, durum makinesi, GTIN sorgusu),
+│       │   │                    #   demo tanıma, demo asistan, belge bölümü eşlemesi
 │       │   ├── theme/           # Tasarım token'ları ve tema sağlayıcısı
 │       │   ├── settings/        # Kalıcı tercihler
 │       │   ├── config/api.ts    # API yapılandırması (EXPO_PUBLIC_API_BASE_URL)
@@ -555,6 +566,7 @@ medilens-ai/
 │   ├── api.md                   # Salt okunur ilaç API'si
 │   ├── document-ingestion.md    # KÜB/KT içe aktarma, doğrulama ve yayın
 │   ├── mobile-frontend.md       # Mobil ekranlar, token'lar, API entegrasyonu, demo modu
+│   ├── barcode-scanning.md      # Kamera ile barkod / GS1 DataMatrix okuma
 │   ├── architecture.md
 │   └── database-schema.md       # Veritabanı şeması ve ER diyagramı
 ├── .github/workflows/ci.yml
@@ -583,8 +595,8 @@ medilens-ai/
 
 ## Mevcut Sınırlamalar
 
-- MVP özelliklerinin hiçbiri uçtan uca uygulanmamıştır (tanıma, barkod tarama, ilaç bilgisi
-  ekranları, yapay zekâ asistanı). Salt okunur API bu özelliklerin altyapısıdır.
+- Fotoğrafla tanıma ve yapay zekâ asistanı uygulanmamıştır (demo). Barkod tarama uygulanmıştır,
+  ancak veri tabanı boş olduğu için gerçek kutular şu anda "bulunamadı" sonucunu verir.
 - Veritabanı boştur; gerçek ilaç verisi henüz içe aktarılmamıştır. Bu nedenle yerel API
   aramaları şu anda boş sonuç döndürür.
 - Belge içe aktarma yalnızca yerel, metin tabanlı PDF'leri destekler (OCR, kazıma, toplu
@@ -599,9 +611,13 @@ medilens-ai/
 - Arama, normalize edilmiş adlarda kısmi (alt dize) eşleşmedir; bulanık (fuzzy) arama, eş
   anlamlı ve yazım hatası toleransı yoktur. `LIKE '%terim%'` sorguları indeks kullanmaz;
   büyük veri hacminde `pg_trgm` indeksi gerekebilir.
-- Mobil uygulamada kamera önizlemesi, görüntü tanıma, kamera ile barkod çözme ve LLM/RAG
-  yoktur; bu işlevler etiketli demo olarak sunulur. Gerçek cihaz/simülatör testi yapılmamıştır
-  (Jest testleri, Android paket derlemesi ve web ekran görüntüleriyle doğrulanmıştır).
+- Mobil uygulamada görüntü tanıma ve LLM/RAG yoktur; bu işlevler etiketli demo olarak sunulur.
+  Kamera sekmesindeki (fotoğrafla tanıma) önizleme hâlâ simüledir; gerçek kamera yalnızca Barkod
+  Tarayıcı'da kullanılır.
+- Barkod okuma gerçek bir cihazda **doğrulanmamıştır** (taklit kamera ile Jest testleri ve
+  Android JS paketi derlemesiyle doğrulandı). GS1 ayırıcılarının (GS) korunması platforma
+  bağlıdır; ayrıntılar: [docs/barcode-scanning.md](docs/barcode-scanning.md#11-platform-sınırlamaları).
+  Orijinallik/İTS doğrulaması yoktur.
 - Kimlik doğrulama, kullanıcı hesapları ve hız sınırlama (rate limiting) yoktur.
 - Docker imajı tek aşamalıdır ve geliştirme odaklıdır; production dağıtım yapılandırması
   (ters vekil sunucu, TLS, gizli bilgi yönetimi) henüz yoktur.
@@ -615,7 +631,7 @@ medilens-ai/
 | 2 | Salt Okunur İlaç API'si | ✅ Tamamlandı |
 | 3 | Resmî Belgelerin Kontrollü İçe Aktarımı | ✅ Tamamlandı |
 | 4 | Mobil Ön Yüz (Claude Design arayüzleri) | ✅ Tamamlandı |
-| — | Barkodla tanıma (GS1 DataMatrix / EAN) | Planlandı |
+| 5 | Gerçek Barkod ve GS1 DataMatrix Okuma | ✅ Tamamlandı |
 | — | Resmî KÜB/KT belgelerinin işlenmesi ve ilaç bilgisi ekranları | Planlandı |
 | — | Fotoğrafla ilaç tanıma | Planlandı |
 | — | RAG tabanlı yapay zekâ ilaç asistanı | Planlandı |

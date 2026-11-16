@@ -3,10 +3,11 @@
 Bu belge `apps/mobile` altındaki Expo (React Native + TypeScript + Expo Router) uygulamasının
 mevcut durumunu açıklar.
 
-> **Önemli:** Fotoğrafla tanıma, kamera ile barkod okuma ve yapay zekâ asistanı bu sürümde
-> **yalnızca demo** olarak çalışır ve her yerde "Demo" etiketiyle gösterilir. İlaç arama,
-> ilaç/ürün ayrıntısı, GTIN ile arama (elle giriş) ve resmi belge görüntüleme ise gerçek
-> MediLens API'si ile çalışır. Uygulama teşhis koymaz, tedavi veya doz önermez.
+> **Önemli:** Fotoğrafla tanıma ve yapay zekâ asistanı bu sürümde **yalnızca demo** olarak
+> çalışır ve her yerde "Demo" etiketiyle gösterilir. İlaç arama, ilaç/ürün ayrıntısı, resmi
+> belge görüntüleme ve **gerçek kamera ile barkod okuma** (Kilometre Taşı 5, ayrıntılar:
+> [barcode-scanning.md](barcode-scanning.md)) gerçek MediLens API'si ile çalışır. Uygulama teşhis
+> koymaz, tedavi veya doz önermez.
 
 ## 1. Tasarım Referansları
 
@@ -36,7 +37,7 @@ sağ kenarında kesiktir; Android geri davranışı Expo Router varsayılanı il
 | 06 | İlaç Bilgisi (ürün ayrıntısı) | `/product/[id]?source=api\|demo` | API veya Demo |
 | — | İlaç (marka) ayrıntısı ve varyantlar | `/medication/[id]?source=api\|demo` | API veya Demo |
 | — | Resmi belge bölümleri | `/document/[id]?source=…&section=…` | API veya Demo |
-| 07 | Barkod Tarayıcı | `/barcode` (tam ekran modal) | Demo okuma + **gerçek** elle GTIN araması |
+| 07 | Barkod Tarayıcı | `/barcode` (tam ekran modal) | **Gerçek** kamera (GS1 DataMatrix, EAN-13) + elle GTIN araması; etiketli demo eylemi (KT 5) |
 | 08 | AI Asistan | `/assistant?productId=…&source=…` (sekme) | **Demo** yanıtlar |
 | 09 | İlaç Ara | `/search` | API veya Demo |
 | 10 | Ayarlar | `/settings` | Yerel tercihler |
@@ -124,10 +125,11 @@ Ayarlar → **Veri kaynağı: API / Demo**.
 - **Tanıma:** Görüntü analiz edilmez; kullanıcı "Eşleşme / Onay gerekli / Tanınamadı"
   senaryosunu seçer. Sonuçlar "Demo · simüle tanıma" olarak etiketlenir; hiçbir zaman yapay
   zekâ analizi veya doğrulama gibi gösterilmez.
-- **Barkod:** "Demo: Kodu okut" kurgusal bir kaydı gösterir. "Barkodu elle gir" GTIN'i doğrular
-  (uzunluk, rakam, GS1 kontrol hanesi) ve API modunda **gerçek** `by-gtin` uç noktasını sorgular.
-  Her iki durumda da metin, işlemin ürünün **orijinal olduğunu doğrulamadığını** ve İTS sorgusu
-  olmadığını belirtir.
+- **Barkod (KT 5):** Gerçek kamera GS1 DataMatrix ve EAN-13 okur; GTIN, etkin veri kaynağında
+  (API veya demo kataloğu) aranır. "Demo: kurgusal ürün kodunu okut" kamera kullanmadan demo
+  kataloğundaki kurgusal kaydı gösterir. Sonuçlar "kod çözüldü", "katalogda bulundu" ve
+  "orijinallik doğrulanmadı" bilgilerini ayrı satırlarda gösterir; İTS sorgusu yapılmaz.
+  Ayrıntılar: [barcode-scanning.md](barcode-scanning.md).
 - **Asistan:** LLM veya RAG yoktur. Yanıtlar sabittir ve "Demo yanıt" etiketlidir: tıbbi soruları
   yanıtlamaz, yalnızca bilginin resmi belgede hangi bölümde yer aldığını söyler; kişisel doz
   sorularını reddeder; dayanak yoksa "Güvenilir bilgi bulunamadı" der. Kaynak çipleri yalnızca
@@ -176,7 +178,8 @@ başarısız kılar). Kapsam: ekran render'ı, navigasyon ve sekmeler, geçersiz
 tema değiştirme ve kalıcılık, erişilebilirlik ayarları, debounce'lu arama, API başarı / boş
 veri tabanı / ağ hatası ve tekrar deneme, sayfalama, demo modu ayrımı (ağ isteği yapılmaz),
 ürün ve ilaç ayrıntısı, belge bölümlerinin sırası, 404 durumları, tanıma demo senaryoları,
-barkod GTIN doğrulama ve API sorgusu, asistan yanıtları / doz reddi / hata ve tekrar deneme,
+barkod GTIN doğrulama ve API sorgusu, gerçek kamera akışı (taklit kamera ile; bkz.
+[barcode-scanning.md](barcode-scanning.md#10-testler)), asistan yanıtları / doz reddi / hata ve tekrar deneme,
 erişilebilirlik etiketleri; ayrıca GTIN, normalizasyon, parametre doğrulama, API servisi ve
 tema token'ları için birim testleri.
 
@@ -184,7 +187,8 @@ tema token'ları için birim testleri.
 
 - Gerçek cihaz veya simülatörde test yapılmadı; doğrulama Jest testleri, Android paket derlemesi
   ve web sürümünün ekran görüntüleriyle yapıldı (web, yerel görünümden küçük farklar gösterebilir).
-- Kamera önizlemesi, OCR, görüntü tanıma, kamera ile barkod çözme ve LLM/RAG yoktur.
+- Kamera sekmesindeki (fotoğrafla tanıma) önizleme simüledir; OCR, görüntü tanıma ve LLM/RAG
+  yoktur. Gerçek kamera yalnızca Barkod Tarayıcı'da kullanılır (KT 5).
 - Ana sayfadaki profil simgesi yerine **Ayarlar** (dişli) simgesi kullanıldı: kullanıcı hesabı
   olmadığı için profil simgesi yanıltıcı olurdu.
 - Ürün ayrıntısında tasarımda olmayan bir **"Ürün bilgileri"** kartı (etken madde miktarları,
@@ -205,6 +209,6 @@ tema token'ları için birim testleri.
 |------|-----------------|
 | Kamera görüntüsü | `expo-camera` `CameraView` ile `app/(tabs)/scan.tsx` içindeki simüle çerçeve değiştirilir; `CameraOverlay` korunur |
 | Tanıma sonucu | `scan/analyzing.tsx` gerçek tanıma servisine istek atar ve sunucu yanıtına göre `scan/result` açılır. Kural: `matched` yalnızca sunucu doğrularsa gösterilir |
-| Barkod okuma | `CameraView` `barcodeTypes: ['datamatrix', 'ean13']` ile okunan GTIN, mevcut `getProductByGtin` akışına verilir (elle giriş zaten gerçek) |
+| Barkod okuma | ✅ Kilometre Taşı 5'te uygulandı ([barcode-scanning.md](barcode-scanning.md)) |
 | Asistan | `features/assistant/demoAssistant.ts` yerine RAG uç noktası; `ChatBubble` / `SourceReference` kaynak alanları hazırdır |
 | Demo kataloğu | Değişmesi gerekmez; ayrı bir mod olarak kalabilir veya kaldırılabilir |

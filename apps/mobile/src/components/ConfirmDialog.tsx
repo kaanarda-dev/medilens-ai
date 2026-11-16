@@ -17,6 +17,8 @@ type ConfirmDialogProps = {
   secondaryLabel?: string;
   onPrimary: () => void;
   onDismiss: () => void;
+  /** Secondary button action; defaults to `onDismiss` (backdrop/back always dismiss). */
+  onSecondary?: () => void;
   /** 'sheet' anchors to the bottom (r28 top, handle) — e.g. barcode result / manual entry. */
   variant?: 'dialog' | 'sheet';
   primaryDisabled?: boolean;
@@ -32,6 +34,7 @@ export function ConfirmDialog({
   secondaryLabel = 'Vazgeç',
   onPrimary,
   onDismiss,
+  onSecondary,
   variant = 'dialog',
   primaryDisabled = false,
 }: ConfirmDialogProps) {
@@ -66,11 +69,11 @@ export function ConfirmDialog({
             {sheet ? (
               <>
                 <AppButton label={primaryLabel} onPress={onPrimary} disabled={primaryDisabled} />
-                <AppButton label={secondaryLabel} onPress={onDismiss} variant="secondary" />
+                <AppButton label={secondaryLabel} onPress={onSecondary ?? onDismiss} variant="secondary" />
               </>
             ) : (
               <>
-                <AppButton label={secondaryLabel} onPress={onDismiss} variant="secondary" size="md" style={styles.flex} />
+                <AppButton label={secondaryLabel} onPress={onSecondary ?? onDismiss} variant="secondary" size="md" style={styles.flex} />
                 <AppButton label={primaryLabel} onPress={onPrimary} size="md" style={styles.flex} disabled={primaryDisabled} />
               </>
             )}
