@@ -6,11 +6,11 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 > **Önemli:** MediLens AI bir **ilaç bilgilendirme** uygulamasıdır. Tanı koymaz, tedavi
 > önermez ve hekim ya da eczacı görüşünün yerine geçmez.
 
-> **Proje durumu:** Kilometre Taşı 0 (Proje Altyapısı), 1 (İlaç Veritabanı Şeması ve
-> Migrasyonlar), 2 (Salt Okunur İlaç API'si) ve 3 (Resmî Belgelerin Kontrollü İçe Aktarımı)
-> tamamlandı. Teknik altyapı, ilaç veritabanı, salt okunur API ve yerel KÜB/KT PDF içe
-> aktarma + insan doğrulaması iş akışı mevcuttur; aşağıdaki MVP özelliklerinin **hiçbiri
-> henüz uçtan uca uygulanmamıştır** ve veritabanında gerçek ilaç verisi yoktur.
+> **Proje durumu:** Kilometre Taşı 0–4 tamamlandı: altyapı, ilaç veritabanı, salt okunur API,
+> yerel KÜB/KT PDF içe aktarma + insan doğrulaması ve Claude Design tasarımlarından uygulanan
+> mobil arayüz. Mobil uygulamada arama, ilaç/ürün ayrıntısı ve resmi belge görüntüleme gerçek
+> API ile çalışır; **fotoğrafla tanıma, kamera ile barkod okuma ve yapay zekâ asistanı yalnızca
+> açıkça etiketli demo** olarak çalışır. Veritabanında gerçek ilaç verisi yoktur.
 
 ---
 
@@ -74,6 +74,9 @@ Aşağıdaki sürümler bu altyapı kurulurken yüklenip doğrulanan sürümlerd
 | React | 19.3 |
 | Expo Router | 58 |
 | TypeScript | 6.0 |
+| Inter yazı tipi / Lucide simgeleri | `@expo-google-fonts/inter` / `lucide-react-native` + `react-native-svg` |
+| Kalıcı ayarlar | `@react-native-async-storage/async-storage` |
+| Test / Lint | Jest (`jest-expo`) + Testing Library / ESLint (`eslint-config-expo`) |
 
 **Altyapı:** Docker, Docker Compose v2, Git, GitHub Actions.
 
@@ -312,8 +315,17 @@ Terminalde:
 - `a` → Android emülatörü, `i` → iOS simülatörü (yalnızca macOS), `w` → web tarayıcısı
 - Fiziksel cihaz: Expo Go ile QR kodu okutun.
 
-Şu anda uygulamada yalnızca **"MediLens AI"** başlığını ve geliştirmenin sürdüğünü belirten
-bir mesajı gösteren yer tutucu bir ana ekran bulunur.
+Uygulama, Claude Design referanslarındaki 10 ekranı içerir: Karşılama, Ana Sayfa, Kamera,
+Tanıma Sürüyor, Tanıma Sonucu (3 varyant), İlaç Bilgisi, Barkod, AI Asistan, İlaç Ara ve
+Ayarlar (açık / koyu / sistem teması). Ayrıntılar: **[docs/mobile-frontend.md](docs/mobile-frontend.md)**.
+
+- **API modu (varsayılan):** Arama, ilaç/ürün ayrıntısı, resmi belgeler ve elle GTIN araması
+  gerçek MediLens API'sini kullanır. Veri tabanı boşsa boş durumlar gösterilir; demo verisi
+  asla sessizce yerine konmaz.
+- **Demo modu** (Ayarlar → Veri kaynağı): Tamamen kurgusal bir katalog (ör. Kurgulin) ile
+  arayüzü denemek içindir; her ekranda "Demo" rozeti bulunur.
+- Fotoğrafla tanıma, kamera ile barkod okuma ve asistan bu sürümde her iki modda da demo olarak
+  çalışır ve öyle etiketlenir. Barkod okuma ürünün orijinal olduğunu doğrulamaz.
 
 `EXPO_PUBLIC_API_BASE_URL` değerleri:
 
@@ -443,6 +455,9 @@ Mobil (`apps/mobile/` dizininde):
 
 ```bash
 npm run typecheck         # TypeScript doğrulaması (tsc --noEmit)
+npm run lint              # ESLint
+npm test                  # Jest ekran ve birim testleri (ağ istekleri taklit edilir)
+npx expo-doctor           # Expo uyumluluk kontrolü
 ```
 
 Docker:
@@ -496,11 +511,18 @@ medilens-ai/
 ├── apps/
 │   └── mobile/                  # Expo (React Native + TypeScript) uygulaması
 │       ├── src/
-│       │   ├── app/             # Expo Router ekranları (dosya tabanlı yönlendirme)
-│       │   │   ├── _layout.tsx  # Kök Stack navigasyonu
-│       │   │   └── index.tsx    # Yer tutucu ana ekran
+│       │   ├── app/             # Expo Router ekranları: (tabs)/ (Ana Sayfa, Tara, Asistan),
+│       │   │                    #   onboarding, scan/, barcode, search, medication/, product/,
+│       │   │                    #   document/, settings, info/
+│       │   ├── api/             # OpenAPI'den alınan tipler + 6 uç nokta servisi
+│       │   ├── components/      # Tasarım sistemi bileşenleri
+│       │   ├── data/            # Veri kaynağı seçimi (API / demo), demo/ kurgusal katalog, GTIN
+│       │   ├── features/        # Demo tanıma, demo asistan, belge bölümü eşlemesi
+│       │   ├── theme/           # Tasarım token'ları ve tema sağlayıcısı
+│       │   ├── settings/        # Kalıcı tercihler
 │       │   ├── config/api.ts    # API yapılandırması (EXPO_PUBLIC_API_BASE_URL)
-│       │   └── lib/http.ts      # Yeniden kullanılabilir HTTP istemcisi
+│       │   ├── lib/http.ts      # Yeniden kullanılabilir HTTP istemcisi
+│       │   └── __tests__/       # Jest ekran ve birim testleri
 │       ├── assets/              # Expo varsayılan ikonları
 │       ├── app.json             # Expo yapılandırması
 │       ├── AGENTS.md            # Expo'nun geliştirme yönergeleri (şablondan)
@@ -528,10 +550,11 @@ medilens-ai/
 │   ├── Dockerfile
 │   └── pyproject.toml           # Bağımlılıklar + Ruff + Pytest yapılandırması
 ├── design/
-│   └── reference/               # Claude Design referansları (sonraki kilometre taşında)
+│   └── reference/               # Claude Design referansları (HTML prototip + PNG arşivi)
 ├── docs/
 │   ├── api.md                   # Salt okunur ilaç API'si
 │   ├── document-ingestion.md    # KÜB/KT içe aktarma, doğrulama ve yayın
+│   ├── mobile-frontend.md       # Mobil ekranlar, token'lar, API entegrasyonu, demo modu
 │   ├── architecture.md
 │   └── database-schema.md       # Veritabanı şeması ve ER diyagramı
 ├── .github/workflows/ci.yml
@@ -576,13 +599,12 @@ medilens-ai/
 - Arama, normalize edilmiş adlarda kısmi (alt dize) eşleşmedir; bulanık (fuzzy) arama, eş
   anlamlı ve yazım hatası toleransı yoktur. `LIKE '%terim%'` sorguları indeks kullanmaz;
   büyük veri hacminde `pg_trgm` indeksi gerekebilir.
-- Mobil uygulama yalnızca yer tutucu bir ana ekrandan oluşur; Claude Design tasarımları henüz
-  uygulanmamıştır.
+- Mobil uygulamada kamera önizlemesi, görüntü tanıma, kamera ile barkod çözme ve LLM/RAG
+  yoktur; bu işlevler etiketli demo olarak sunulur. Gerçek cihaz/simülatör testi yapılmamıştır
+  (Jest testleri, Android paket derlemesi ve web ekran görüntüleriyle doğrulanmıştır).
 - Kimlik doğrulama, kullanıcı hesapları ve hız sınırlama (rate limiting) yoktur.
 - Docker imajı tek aşamalıdır ve geliştirme odaklıdır; production dağıtım yapılandırması
   (ters vekil sunucu, TLS, gizli bilgi yönetimi) henüz yoktur.
-- Mobil tarafta henüz otomatik test ve lint yapılandırması yoktur (yalnızca TypeScript
-  doğrulaması).
 
 ## Planlanan Kilometre Taşları
 
@@ -592,7 +614,7 @@ medilens-ai/
 | 1 | İlaç Veritabanı Şeması ve Migrasyonlar | ✅ Tamamlandı |
 | 2 | Salt Okunur İlaç API'si | ✅ Tamamlandı |
 | 3 | Resmî Belgelerin Kontrollü İçe Aktarımı | ✅ Tamamlandı |
-| — | Claude Design arayüzlerinin uygulanması | Planlandı |
+| 4 | Mobil Ön Yüz (Claude Design arayüzleri) | ✅ Tamamlandı |
 | — | Barkodla tanıma (GS1 DataMatrix / EAN) | Planlandı |
 | — | Resmî KÜB/KT belgelerinin işlenmesi ve ilaç bilgisi ekranları | Planlandı |
 | — | Fotoğrafla ilaç tanıma | Planlandı |
