@@ -72,7 +72,7 @@ jobs:
         run: pytest
 
   mobile:
-    name: Mobile (TypeScript)
+    name: Mobile (TypeScript, ESLint, Jest)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -92,6 +92,12 @@ jobs:
 
       - name: TypeScript type check
         run: npm run typecheck
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Jest (screen and unit tests; camera and network are mocked)
+        run: npm test -- --ci
 
   docker:
     name: Docker (compose config, image build)

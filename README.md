@@ -35,6 +35,7 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 - [API Uç Noktaları](#api-uç-noktaları)
 - [Test ve Kalite Komutları](#test-ve-kalite-komutları)
 - [Sürekli Entegrasyon (CI)](#sürekli-entegrasyon-ci)
+- [GitHub ve Dal Stratejisi](#github-ve-dal-stratejisi)
 - [Proje Yapısı](#proje-yapısı)
 - [Güvenlik İlkeleri](#güvenlik-ilkeleri)
 - [Mevcut Sınırlamalar](#mevcut-sınırlamalar)
@@ -127,7 +128,7 @@ Ayrıntılar için: [docs/architecture.md](docs/architecture.md).
 ## Yerel Geliştirme Ortamı Kurulumu
 
 ```bash
-git clone <repo-url> medilens-ai
+git clone https://github.com/kaanarda-dev/medilens-ai.git   # özel depo: erişim yetkisi gerekir
 cd medilens-ai
 
 # Ortam değişkenleri dosyasını oluşturun ve gerekirse düzenleyin
@@ -546,8 +547,36 @@ request'te çalışır:
 1. **backend** — Ruff lint ve format kontrolü, PostgreSQL servis konteyneriyle
    `alembic upgrade head` + `alembic check`, ardından tek bir `pytest` çalıştırması
    (birim + PostgreSQL entegrasyon testleri; geçici test veritabanlarıyla).
-2. **mobile** — `npm ci` ve TypeScript doğrulaması.
+2. **mobile** — `npm ci`, TypeScript doğrulaması, ESLint ve Jest ekran/birim testleri
+   (kamera ve ağ istekleri taklit edilir).
 3. **docker** — `docker compose config` doğrulaması ve backend imajının derlenmesi.
+
+Feature dallarına yapılan push'lar CI'ı tek başına tetiklemez; CI, pull request açıldığında
+çalışır.
+
+## GitHub ve Dal Stratejisi
+
+- **Depo:** [github.com/kaanarda-dev/medilens-ai](https://github.com/kaanarda-dev/medilens-ai)
+  (özel / private). Varsayılan dal: `main`.
+- **`main`:** Tamamlanmış ve doğrulanmış en son kilometre taşı. Yalnızca ileri sarma
+  (fast-forward) ile ilerler; geçmiş yeniden yazılmaz, force push yapılmaz.
+- **`feat/<ad>`:** Her kilometre taşı kendi dalında geliştirilir (ör.
+  `feat/medication-data-onboarding`). Tamamlanan kilometre taşı dalları arşiv olarak korunur.
+- **`chore/<ad>`:** Altyapı, CI ve dokümantasyon gibi özellik dışı değişiklikler.
+
+Pull request akışı:
+
+```bash
+git switch main && git pull --ff-only
+git switch -c feat/<ad>
+# … geliştirme ve yerel testler …
+git push -u origin feat/<ad>
+gh pr create --base main          # CI pull request üzerinde çalışır
+# CI yeşilse main ileri sarılır (fast-forward); merge commit'i oluşturulmaz.
+```
+
+Ücretsiz plandaki özel depolarda dal koruma kuralları kullanılamadığı için bu akış teknik
+olarak zorlanmaz; bir çalışma kuralıdır.
 
 ## Proje Yapısı
 
