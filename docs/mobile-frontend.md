@@ -3,11 +3,12 @@
 Bu belge `apps/mobile` altındaki Expo (React Native + TypeScript + Expo Router) uygulamasının
 mevcut durumunu açıklar.
 
-> **Önemli:** Fotoğrafla tanıma ve yapay zekâ asistanı bu sürümde **yalnızca demo** olarak
-> çalışır ve her yerde "Demo" etiketiyle gösterilir. İlaç arama, ilaç/ürün ayrıntısı, resmi
-> belge görüntüleme ve **gerçek kamera ile barkod okuma** (Kilometre Taşı 5, ayrıntılar:
-> [barcode-scanning.md](barcode-scanning.md)) gerçek MediLens API'si ile çalışır. Uygulama teşhis
-> koymaz, tedavi veya doz önermez.
+> **Önemli:** Yapay zekâ asistanı bu sürümde **yalnızca demo** olarak çalışır ve her yerde
+> "Demo" etiketiyle gösterilir. İlaç arama, ilaç/ürün ayrıntısı, resmi belge görüntüleme,
+> **gerçek kamera ile barkod okuma** (Kilometre Taşı 5, [barcode-scanning.md](barcode-scanning.md))
+> ve **fotoğrafla tanıma** (Kilometre Taşı 7: OCR + katalog eşleştirmesi, kullanıcı onayı;
+> [photo-recognition.md](photo-recognition.md)) gerçek MediLens API'si ile çalışır; demo modunda
+> tanıma etiketli kurgusal senaryodur. Uygulama teşhis koymaz, tedavi veya doz önermez.
 
 ## 1. Tasarım Referansları
 
@@ -31,9 +32,9 @@ sağ kenarında kesiktir; Android geri davranışı Expo Router varsayılanı il
 |---|-------|-------------------|------|
 | 01 | Karşılama | `/onboarding` (ilk açılışta) | — |
 | 02 | Ana Sayfa | `/` (sekme) | — |
-| 03 | Kamera Tarayıcı | `/scan` (sekme, tam ekran) | **Demo** — kamera görüntüsü simüle |
-| 04 | Tanıma Sürüyor | `/scan/analyzing` | **Demo** — sonuç senaryosunu kullanıcı seçer |
-| 05 | Tanıma Sonucu (eşleşme / onay gerekli / tanınamadı) | `/scan/result?status=matched\|needsConfirmation\|notFound` | **Demo** — kurgusal ürünler |
+| 03 | Kamera Tarayıcı | `/scan` (sekme, tam ekran) | **Gerçek** kamera + galeri; önizleme `/scan/preview` (KT 7) |
+| 04 | Tanıma Sürüyor | `/scan/analyzing` | API modunda **gerçek** yükleme + OCR (iptal edilebilir); demo modunda / parametresiz senaryo seçici |
+| 05 | Tanıma Sonucu (eşleşme / onay gerekli / tanınamadı) | `/scan/result?session=…` (gerçek) · `/scan/result?status=matched\|needsConfirmation\|notFound` (demo) | Gerçek sonuçlar kullanıcı onayı ister; demo kurgusal (KT 7, [photo-recognition.md](photo-recognition.md)) |
 | 06 | İlaç Bilgisi (ürün ayrıntısı) | `/product/[id]?source=api\|demo` | API veya Demo |
 | — | İlaç (marka) ayrıntısı ve varyantlar | `/medication/[id]?source=api\|demo` | API veya Demo |
 | — | Resmi belge bölümleri | `/document/[id]?source=…&section=…` | API veya Demo |
@@ -122,9 +123,10 @@ Ayarlar → **Veri kaynağı: API / Demo**.
   asla gerçek API'de, gerçek kayıt da demo kataloğunda aranmaz.
 - Demo içerik gösteren her ekranda **"Demo"** rozeti ve gerektiğinde "Örnek içerik" uyarısı
   bulunur.
-- **Tanıma:** Görüntü analiz edilmez; kullanıcı "Eşleşme / Onay gerekli / Tanınamadı"
-  senaryosunu seçer. Sonuçlar "Demo · simüle tanıma" olarak etiketlenir; hiçbir zaman yapay
-  zekâ analizi veya doğrulama gibi gösterilmez.
+- **Tanıma (demo modu):** Fotoğraf gönderilmez ve analiz edilmez; kullanıcı "Eşleşme / Onay
+  gerekli / Tanınamadı" senaryosunu seçer. Sonuçlar "Demo · simüle tanıma" olarak etiketlenir;
+  hiçbir zaman yapay zekâ analizi veya doğrulama gibi gösterilmez. API modunda gerçek OCR ve
+  katalog eşleştirmesi kullanılır (KT 7, [photo-recognition.md](photo-recognition.md)).
 - **Barkod (KT 5):** Gerçek kamera GS1 DataMatrix ve EAN-13 okur; GTIN, etkin veri kaynağında
   (API veya demo kataloğu) aranır. "Demo: kurgusal ürün kodunu okut" kamera kullanmadan demo
   kataloğundaki kurgusal kaydı gösterir. Sonuçlar "kod çözüldü", "katalogda bulundu" ve
@@ -187,8 +189,8 @@ tema token'ları için birim testleri.
 
 - Gerçek cihaz veya simülatörde test yapılmadı; doğrulama Jest testleri, Android paket derlemesi
   ve web sürümünün ekran görüntüleriyle yapıldı (web, yerel görünümden küçük farklar gösterebilir).
-- Kamera sekmesindeki (fotoğrafla tanıma) önizleme simüledir; OCR, görüntü tanıma ve LLM/RAG
-  yoktur. Gerçek kamera yalnızca Barkod Tarayıcı'da kullanılır (KT 5).
+- LLM/RAG yoktur. Fotoğrafla tanıma (KT 7) yalnızca OCR + katalog eşleştirmesidir; gerçek
+  ambalajlarda ve cihazda doğrulanmamıştır.
 - Ana sayfadaki profil simgesi yerine **Ayarlar** (dişli) simgesi kullanıldı: kullanıcı hesabı
   olmadığı için profil simgesi yanıltıcı olurdu.
 - Ürün ayrıntısında tasarımda olmayan bir **"Ürün bilgileri"** kartı (etken madde miktarları,
@@ -207,8 +209,8 @@ tema token'ları için birim testleri.
 
 | Demo | Değiştirme yolu |
 |------|-----------------|
-| Kamera görüntüsü | `expo-camera` `CameraView` ile `app/(tabs)/scan.tsx` içindeki simüle çerçeve değiştirilir; `CameraOverlay` korunur |
-| Tanıma sonucu | `scan/analyzing.tsx` gerçek tanıma servisine istek atar ve sunucu yanıtına göre `scan/result` açılır. Kural: `matched` yalnızca sunucu doğrularsa gösterilir |
+| Kamera görüntüsü | ✅ Kilometre Taşı 7'de uygulandı (gerçek `CameraView` + galeri) |
+| Tanıma sonucu | ✅ Kilometre Taşı 7'de uygulandı (OCR + muhafazakâr eşleştirme; [photo-recognition.md](photo-recognition.md)) |
 | Barkod okuma | ✅ Kilometre Taşı 5'te uygulandı ([barcode-scanning.md](barcode-scanning.md)) |
 | Asistan | `features/assistant/demoAssistant.ts` yerine RAG uç noktası; `ChatBubble` / `SourceReference` kaynak alanları hazırdır |
 | Demo kataloğu | Değişmesi gerekmez; ayrı bir mod olarak kalabilir veya kaldırılabilir |

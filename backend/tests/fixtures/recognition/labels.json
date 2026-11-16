@@ -1,0 +1,245 @@
+{
+  "description": "EXPLICITLY FICTIONAL synthetic packaging text images (tests only).",
+  "font": "arial.ttf",
+  "cases": [
+    {
+      "id": "clear_exact",
+      "file": "clear_exact.png",
+      "content_type": "image/png",
+      "text": [
+        "KURGULİN",
+        "500 mg",
+        "Film Kaplı Tablet",
+        "20 film kaplı tablet",
+        "Kurgusal örnek ambalaj"
+      ],
+      "expected_status": "matched",
+      "expected_product": "kurgulin_500",
+      "acceptable_products": []
+    },
+    {
+      "id": "clear_exact_jpeg",
+      "file": "clear_exact_jpeg.jpg",
+      "content_type": "image/jpeg",
+      "text": [
+        "KURGULİN",
+        "500 mg",
+        "Film Kaplı Tablet",
+        "Kurgusal örnek ambalaj"
+      ],
+      "expected_status": "matched",
+      "expected_product": "kurgulin_500",
+      "acceptable_products": []
+    },
+    {
+      "id": "turkish_characters",
+      "file": "turkish_characters.png",
+      "content_type": "image/png",
+      "text": [
+        "ŞİMDİKURGU",
+        "40 mg",
+        "Film Kaplı Tablet",
+        "Çizgimol 40 mg"
+      ],
+      "expected_status": "matched",
+      "expected_product": "simdikurgu_40_film",
+      "acceptable_products": []
+    },
+    {
+      "id": "rotated_90",
+      "file": "rotated_90.png",
+      "content_type": "image/png",
+      "text": [
+        "KURGULİN",
+        "500 mg",
+        "Film Kaplı Tablet",
+        "Kurgusal örnek ambalaj"
+      ],
+      "expected_status": "matched",
+      "expected_product": "kurgulin_500",
+      "acceptable_products": []
+    },
+    {
+      "id": "low_contrast",
+      "file": "low_contrast.png",
+      "content_type": "image/png",
+      "text": [
+        "KURGULİN",
+        "500 mg",
+        "Film Kaplı Tablet"
+      ],
+      "expected_status": "matched",
+      "expected_product": "kurgulin_500",
+      "acceptable_products": []
+    },
+    {
+      "id": "multiple_regions",
+      "file": "multiple_regions.png",
+      "content_type": "image/png",
+      "text": [
+        "KURGULİN",
+        "250 mg",
+        "Film Kaplı Tablet",
+        "Reçete ile satılır.",
+        "25°C altındaki oda sıcaklığında saklayınız.",
+        "Kurgusal örnek ambalaj"
+      ],
+      "expected_status": "matched",
+      "expected_product": "kurgulin_250",
+      "acceptable_products": []
+    },
+    {
+      "id": "missing_strength",
+      "file": "missing_strength.png",
+      "content_type": "image/png",
+      "text": [
+        "KURGULİN",
+        "Film Kaplı Tablet"
+      ],
+      "expected_status": "needs_confirmation",
+      "expected_product": null,
+      "acceptable_products": [
+        "kurgulin_250",
+        "kurgulin_500"
+      ]
+    },
+    {
+      "id": "conflicting_strengths",
+      "file": "conflicting_strengths.png",
+      "content_type": "image/png",
+      "text": [
+        "KURGULİN",
+        "250 mg",
+        "500 mg",
+        "Film Kaplı Tablet"
+      ],
+      "expected_status": "needs_confirmation",
+      "expected_product": null,
+      "acceptable_products": [
+        "kurgulin_250",
+        "kurgulin_500"
+      ]
+    },
+    {
+      "id": "same_brand_other_form",
+      "file": "same_brand_other_form.png",
+      "content_type": "image/png",
+      "text": [
+        "ŞİMDİKURGU",
+        "40 mg",
+        "Efervesan Tablet"
+      ],
+      "expected_status": "matched",
+      "expected_product": "simdikurgu_40_effervescent",
+      "acceptable_products": []
+    },
+    {
+      "id": "syrup_form",
+      "file": "syrup_form.png",
+      "content_type": "image/png",
+      "text": [
+        "KURGULİN",
+        "125 mg/5 ml",
+        "Şurup",
+        "100 ml şişe"
+      ],
+      "expected_status": "matched",
+      "expected_product": "kurgulin_syrup",
+      "acceptable_products": []
+    },
+    {
+      "id": "similar_brand_in_catalogue",
+      "file": "similar_brand_in_catalogue.png",
+      "content_type": "image/png",
+      "text": [
+        "KURGULİNE",
+        "10 mg",
+        "Tablet"
+      ],
+      "expected_status": "matched",
+      "expected_product": "kurguline_10",
+      "acceptable_products": []
+    },
+    {
+      "id": "similar_brand_not_in_catalogue",
+      "file": "similar_brand_not_in_catalogue.png",
+      "content_type": "image/png",
+      "text": [
+        "KURGULIM",
+        "500 mg",
+        "Film Kaplı Tablet"
+      ],
+      "expected_status": "not_recognized",
+      "expected_product": null,
+      "acceptable_products": []
+    },
+    {
+      "id": "active_ingredient_only",
+      "file": "active_ingredient_only.png",
+      "content_type": "image/png",
+      "text": [
+        "Fiktivol 500 mg",
+        "Film Kaplı Tablet"
+      ],
+      "expected_status": "needs_confirmation",
+      "expected_product": "kurgulin_500",
+      "acceptable_products": [
+        "kurgulin_500"
+      ]
+    },
+    {
+      "id": "combination_product",
+      "file": "combination_product.png",
+      "content_type": "image/png",
+      "text": [
+        "DEMOKOMBİN",
+        "200 mg + 50 mg",
+        "Tablet",
+        "Demozin / Örnekamid"
+      ],
+      "expected_status": "matched",
+      "expected_product": "demokombin",
+      "acceptable_products": []
+    },
+    {
+      "id": "unknown_medication",
+      "file": "unknown_medication.png",
+      "content_type": "image/png",
+      "text": [
+        "BİLİNMEZOL",
+        "10 mg",
+        "Tablet"
+      ],
+      "expected_status": "not_recognized",
+      "expected_product": null,
+      "acceptable_products": []
+    },
+    {
+      "id": "blank_image",
+      "file": "blank_image.png",
+      "content_type": "image/png",
+      "text": [],
+      "expected_status": "not_recognized",
+      "expected_product": null,
+      "acceptable_products": []
+    },
+    {
+      "id": "unrelated_shapes",
+      "file": "unrelated_shapes.png",
+      "content_type": "image/png",
+      "text": [],
+      "expected_status": "not_recognized",
+      "expected_product": null,
+      "acceptable_products": []
+    },
+    {
+      "id": "random_noise",
+      "file": "random_noise.png",
+      "content_type": "image/png",
+      "text": [],
+      "expected_status": "not_recognized",
+      "expected_product": null,
+      "acceptable_products": []
+    }
+  ]
+}

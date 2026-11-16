@@ -6,15 +6,16 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 > **Önemli:** MediLens AI bir **ilaç bilgilendirme** uygulamasıdır. Tanı koymaz, tedavi
 > önermez ve hekim ya da eczacı görüşünün yerine geçmez.
 
-> **Proje durumu:** Kilometre Taşı 0–6 tamamlandı: altyapı, ilaç veritabanı, salt okunur API,
+> **Proje durumu:** Kilometre Taşı 0–7 tamamlandı: altyapı, ilaç veritabanı, salt okunur API,
 > yerel KÜB/KT PDF içe aktarma + insan doğrulaması, Claude Design tasarımlarından uygulanan
-> mobil arayüz, **gerçek kamera ile GS1 DataMatrix / EAN-13 barkod okuma** ve **doğrulanmış
-> ilaç verisi aktarımı için hazırlama → inceleme → onay → yayın iş akışı**. Mobil uygulamada
-> arama, ilaç/ürün ayrıntısı, resmi belge görüntüleme ve barkod/GTIN sorgusu gerçek API ile
-> çalışır; **fotoğrafla tanıma ve yapay zekâ asistanı yalnızca açıkça etiketli demo** olarak
-> çalışır. **Veritabanında henüz gerçek ilaç verisi yoktur**: aktarım hattı yalnızca kurgusal
-> verilerle, izole test veritabanlarında doğrulanmıştır. Barkod okuma ürünün orijinal olduğunu
-> doğrulamaz ve İTS'ye bağlanmaz.
+> mobil arayüz, **gerçek kamera ile GS1 DataMatrix / EAN-13 barkod okuma**, **doğrulanmış
+> ilaç verisi aktarımı için hazırlama → inceleme → onay → yayın iş akışı** ve **ambalaj
+> fotoğrafından OCR (Tesseract) + muhafazakâr katalog eşleştirmesi**. Mobil uygulamada arama,
+> ilaç/ürün ayrıntısı, resmi belge görüntüleme, barkod/GTIN sorgusu ve fotoğrafla tanıma gerçek
+> API ile çalışır; **yapay zekâ asistanı yalnızca açıkça etiketli demo** olarak çalışır.
+> **Veritabanında henüz gerçek ilaç verisi yoktur**; bu yüzden API modunda tanıma ve barkod bugün
+> eşleşme üretmez. Barkod ve fotoğraf sonuçları ürünün orijinal olduğunu doğrulamaz, tıbbi
+> doğrulama değildir ve İTS'ye bağlanmaz.
 
 ---
 
@@ -28,6 +29,7 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 - [Veritabanı](#veritabanı)
 - [Resmî Belge İçe Aktarma (KÜB/KT)](#resmî-belge-içe-aktarma-kübkt)
 - [Doğrulanmış İlaç Verisi Aktarımı](#doğrulanmış-ilaç-verisi-aktarımı)
+- [Fotoğrafla İlaç Tanıma](#fotoğrafla-ilaç-tanıma)
 - [Docker Talimatları](#docker-talimatları)
 - [Backend'i Başlatma (Docker Olmadan)](#backendi-başlatma-docker-olmadan)
 - [Expo Uygulamasını Başlatma](#expo-uygulamasını-başlatma)
@@ -47,7 +49,7 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 
 | # | Özellik | Açıklama | Durum |
 |---|---------|----------|-------|
-| 1 | Fotoğrafla ilaç tanıma | İlaç ambalajının fotoğrafından ilacı tanımlama | Planlandı |
+| 1 | Fotoğrafla ilaç tanıma | İlaç ambalajının fotoğrafından ilacı tanımlama | Temel uygulandı (KT 7: OCR + katalog eşleştirme, kullanıcı onayı) |
 | 2 | Barkodla tanıma | GS1 DataMatrix ve EAN barkodlarını okuyup doğrulanmış kayıtlarla eşleştirme | Uygulandı (KT 5) — veri tabanı henüz boş |
 | 3 | Resmî ilaç bilgileri | Resmî KÜB/KT belgelerine dayanan, anlaşılır ilaç bilgisi sunma | Planlandı |
 | 4 | Yapay zekâ ilaç asistanı | Kaynak gösteren, RAG (retrieval-augmented generation) tabanlı soru-cevap | Planlandı |
@@ -266,6 +268,23 @@ python -m app.cli catalog approve  PILOT-2026-001 --actor "İnceleyici" \
 python -m app.cli catalog publish  PILOT-2026-001 --actor "Yayın Sorumlusu" --confirm
 ```
 
+## Fotoğrafla İlaç Tanıma
+
+Ambalaj fotoğrafı (kamera veya galeri) önizlemeden sonra kendi backend'inize gönderilir; açık
+kaynak **Tesseract** (`tur+eng`) metni okur ve okunan ad, güç, form ve etken madde katalogla
+**birebir** (bulanık olmayan) eşleştirilir. Ayrıntılar: **[docs/photo-recognition.md](docs/photo-recognition.md)**.
+
+- `POST /api/v1/recognition/image` — ham JPEG/PNG gövde; boyut, biçim, piksel (sıkıştırma
+  bombası) ve süre sınırları; görüntü diske yazılmaz, saklanmaz, loglanmaz.
+- Sonuç durumları: `matched` (tek tam aday — yine de **kullanıcı onayı** gerekir),
+  `needs_confirmation` (birden çok aday / eksik bilgi; otomatik seçim yok), `not_recognized`
+  ("İlaç güvenilir şekilde tanınamadı."). Sayısal puan veya yüzde gösterilmez.
+- Tesseract Docker imajına ve CI'a kuruludur; Docker dışında ayrıca kurulmalıdır, aksi hâlde uç
+  nokta `503 ocr_unavailable` döndürür. Değerlendirme aracı:
+  `python -m tests.tools.recognition_eval` (yalnızca kurgusal sentetik veri seti).
+- Bulut OCR, görsel-dil modeli, LLM veya RAG yoktur. Gerçek ambalajlarda ve cihazda doğruluk
+  ölçülmemiştir.
+
 ## Docker Talimatları
 
 Docker Compose; **PostgreSQL** (`db`) ve **FastAPI backend** (`api`) servislerini çalıştırır.
@@ -366,8 +385,10 @@ Ayarlar (açık / koyu / sistem teması). Ayrıntılar: **[docs/mobile-frontend.
 - Kamera izni ve `app.json` izin ayarlarının uygulanması için bir **geliştirme derlemesi**
   önerilir: `npx expo run:android` (Android SDK gerekir) veya
   `npx eas-cli@latest build --profile development`.
-- Fotoğrafla tanıma ve asistan bu sürümde her iki modda da demo olarak çalışır ve öyle
-  etiketlenir.
+- **Kamera sekmesi** (fotoğrafla tanıma) gerçek kamera ve galeriyi kullanır; API modunda fotoğraf
+  önizlemeden sonra OCR için backend'e gönderilir (saklanmaz), demo modunda hiçbir yere gönderilmez
+  ve sonuç etiketli kurgusal senaryodur. Ayrıntılar: [docs/photo-recognition.md](docs/photo-recognition.md).
+- Yapay zekâ asistanı bu sürümde her iki modda da demo olarak çalışır ve öyle etiketlenir.
 
 `EXPO_PUBLIC_API_BASE_URL` değerleri:
 
@@ -405,6 +426,13 @@ yazmayın.** Değeri değiştirdikten sonra Expo sunucusunu yeniden başlatın.
 | `CATALOG_IMPORT_MAX_RECORDS` | `5000` | Bir toplu işteki en fazla kayıt |
 | `CATALOG_IMPORT_ROOT` | boş (Docker'da `/imports`) | Doluysa katalog CLI'si yalnızca bu dizindeki dosyaları okur |
 | `CATALOG_ALLOW_FICTIONAL_PUBLICATION` | `false` | Kurgusal test verisinin yayımına izin verir; **yalnızca izole test veritabanlarında** açın |
+| `RECOGNITION_MAX_UPLOAD_MB` | `8` | Tanıma için yüklenebilecek en büyük fotoğraf |
+| `RECOGNITION_OCR_TIMEOUT_SECONDS` | `20` | İstek başına toplam OCR süresi |
+| `RECOGNITION_MAX_CONCURRENCY` | `2` | Süreç başına eşzamanlı OCR; fazlası `503 recognition_busy` |
+| `TESSERACT_CMD` | `tesseract` | Tesseract programının yolu (Docker imajında kurulu) |
+
+Gelişmiş tanıma ayarları: `RECOGNITION_MAX_PIXELS` (40 000 000), `RECOGNITION_MAX_SIDE` (2400),
+`RECOGNITION_MIN_SIDE` (64), `RECOGNITION_OCR_LANGUAGES` (`tur+eng`).
 
 Gelişmiş (isteğe bağlı): `DB_POOL_SIZE` (5), `DB_MAX_OVERFLOW` (10), `DB_CONNECT_TIMEOUT`
 (5 saniye).
@@ -427,6 +455,7 @@ Gelişmiş (isteğe bağlı): `DB_POOL_SIZE` (5), `DB_MAX_OVERFLOW` (10), `DB_CO
 | GET | `/api/v1/products/by-gtin/{gtin}` | GTIN-8/12/13/14 doğrulanır, GTIN-14'e çevrilir ve tam eşleşme aranır |
 | GET | `/api/v1/products/{product_id}/documents` | Herkese açık KÜB/KT sürümleri (meta veri, önce `current`); `document_type` filtresi |
 | GET | `/api/v1/documents/{document_id}/sections` | Herkese açık bir belgenin bölümleri (`section_order` sırasıyla) |
+| POST | `/api/v1/recognition/image` | Ambalaj fotoğrafı (ham JPEG/PNG) → OCR + katalog adayları; yazma yapmaz, görüntü saklanmaz |
 | GET | `/docs`, `/redoc` | OpenAPI dokümantasyonu (production'da varsayılan olarak kapalı) |
 | GET | `/api/v1/openapi.json` | OpenAPI şeması |
 
@@ -473,7 +502,7 @@ Her yanıtta bir `X-Request-ID` başlığı bulunur; aynı kimlik loglarda da ye
 Backend (`backend/` dizininde, sanal ortam etkinken):
 
 ```bash
-pytest                    # Birim testleri (PostgreSQL gerekmez)
+pytest                    # Birim testleri (PostgreSQL gerekmez; gerçek OCR testleri Tesseract yoksa atlanır)
 ruff check .              # Lint
 ruff format --check .     # Biçim kontrolü (düzeltmek için: ruff format .)
 ```
@@ -546,7 +575,8 @@ request'te çalışır:
 
 1. **backend** — Ruff lint ve format kontrolü, PostgreSQL servis konteyneriyle
    `alembic upgrade head` + `alembic check`, ardından tek bir `pytest` çalıştırması
-   (birim + PostgreSQL entegrasyon testleri; geçici test veritabanlarıyla).
+   (birim + PostgreSQL entegrasyon testleri; geçici test veritabanlarıyla). Gerçek OCR testleri
+   için `tesseract-ocr` ve `tesseract-ocr-tur` kurulur.
 2. **mobile** — `npm ci`, TypeScript doğrulaması, ESLint ve Jest ekran/birim testleri
    (kamera ve ağ istekleri taklit edilir).
 3. **docker** — `docker compose config` doğrulaması ve backend imajının derlenmesi.
@@ -614,7 +644,8 @@ medilens-ai/
 │   │   │   ├── medications/     # catalog, visibility, repository, belge sürümleme, normalizasyon, GTIN
 │   │   │   ├── ingestion/       # PDF doğrulama, metin, sınıflandırma, bölümler, eşleştirme, iş akışı
 │   │   │   ├── catalog_import/  # Katalog aktarımı: manifest, CSV/JSON, eşleştirme, onay, yayın
-│   │   │   └── recognition/, barcode/, rag/   # yer tutucu
+│   │   │   ├── recognition/     # Fotoğraf tanıma: görüntü doğrulama, OCR, normalizasyon, sıralama
+│   │   │   └── barcode/, rag/   # yer tutucu
 │   │   ├── cli/                 # Yönetim CLI'si: python -m app.cli documents … | catalog …
 │   │   └── main.py              # Uygulama fabrikası: create_app()
 │   ├── alembic/
@@ -633,6 +664,7 @@ medilens-ai/
 │   ├── mobile-frontend.md       # Mobil ekranlar, token'lar, API entegrasyonu, demo modu
 │   ├── barcode-scanning.md      # Kamera ile barkod / GS1 DataMatrix okuma
 │   ├── medication-data-onboarding.md  # Doğrulanmış ilaç verisi aktarımı ve GTIN eşleme
+│   ├── photo-recognition.md     # Fotoğrafla tanıma: OCR, eşleştirme, gizlilik, değerlendirme
 │   ├── architecture.md
 │   └── database-schema.md       # Veritabanı şeması ve ER diyagramı
 ├── .github/workflows/ci.yml
@@ -661,8 +693,12 @@ medilens-ai/
 
 ## Mevcut Sınırlamalar
 
-- Fotoğrafla tanıma ve yapay zekâ asistanı uygulanmamıştır (demo). Barkod tarama uygulanmıştır,
-  ancak veri tabanı boş olduğu için gerçek kutular şu anda "bulunamadı" sonucunu verir.
+- Yapay zekâ asistanı uygulanmamıştır (demo). Barkod tarama ve fotoğrafla tanıma uygulanmıştır,
+  ancak veri tabanı boş olduğu için gerçek kutular şu anda "bulunamadı / tanınamadı" sonucunu verir.
+- Fotoğrafla tanıma yalnızca kurgusal sentetik görüntülerde (Docker'da gerçek Tesseract ile)
+  değerlendirilmiştir; gerçek ambalajlarda ve fiziksel cihazda doğrulanmamıştır. Bulanık
+  eşleştirme yoktur (OCR hatası eşleşmemeye yol açar). Fotoğraf kendi backend'inize gönderilir;
+  üretimde HTTPS zorunludur.
 - Veritabanı boştur; gerçek ilaç verisi henüz içe aktarılmamıştır (aktarım hattı hazırdır,
   ancak yetkili ve doğrulanabilir bir kaynak dosyası henüz yoktur). Bu nedenle yerel API
   aramaları şu anda boş sonuç döndürür. İlk gerçek pilot için gerekenler:
@@ -681,9 +717,8 @@ medilens-ai/
 - Arama, normalize edilmiş adlarda kısmi (alt dize) eşleşmedir; bulanık (fuzzy) arama, eş
   anlamlı ve yazım hatası toleransı yoktur. `LIKE '%terim%'` sorguları indeks kullanmaz;
   büyük veri hacminde `pg_trgm` indeksi gerekebilir.
-- Mobil uygulamada görüntü tanıma ve LLM/RAG yoktur; bu işlevler etiketli demo olarak sunulur.
-  Kamera sekmesindeki (fotoğrafla tanıma) önizleme hâlâ simüledir; gerçek kamera yalnızca Barkod
-  Tarayıcı'da kullanılır.
+- Mobil uygulamada LLM/RAG yoktur; asistan etiketli demo olarak sunulur. Görsel-dil modeli veya
+  bulut görüntü API'si kullanılmaz.
 - Barkod okuma gerçek bir cihazda **doğrulanmamıştır** (taklit kamera ile Jest testleri ve
   Android JS paketi derlemesiyle doğrulandı). GS1 ayırıcılarının (GS) korunması platforma
   bağlıdır; ayrıntılar: [docs/barcode-scanning.md](docs/barcode-scanning.md#11-platform-sınırlamaları).
@@ -703,8 +738,8 @@ medilens-ai/
 | 4 | Mobil Ön Yüz (Claude Design arayüzleri) | ✅ Tamamlandı |
 | 5 | Gerçek Barkod ve GS1 DataMatrix Okuma | ✅ Tamamlandı |
 | 6 | Doğrulanmış İlaç Verisi Aktarımı ve GTIN Eşleme (iş akışı; gerçek veri henüz yok) | ✅ Tamamlandı |
+| 7 | Fotoğrafla Tanıma Temeli (OCR + muhafazakâr aday eşleştirme) | ✅ Tamamlandı |
 | — | Resmî KÜB/KT belgelerinin işlenmesi ve ilaç bilgisi ekranları | Planlandı |
-| — | Fotoğrafla ilaç tanıma | Planlandı |
 | — | RAG tabanlı yapay zekâ ilaç asistanı | Planlandı |
 
 Sonraki kilometre taşlarının sıralaması kesinleşmemiştir.

@@ -102,3 +102,82 @@ export interface DocumentSectionsResponse {
   status: DocumentStatus;
   items: DocumentSectionItem[];
 }
+
+// --- Photo recognition (POST /recognition/image; backend/app/schemas/recognition.py) ------
+
+export type RecognitionStatus = 'matched' | 'needs_confirmation' | 'not_recognized';
+export type RecognitionReason = 'blank_image' | 'no_text' | 'no_catalog_match';
+export type MatchLevel = 'exact' | 'partial' | 'weak';
+
+export interface OcrBoundingBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface OcrWord {
+  text: string;
+  /** Exactly as supplied by the OCR engine (Tesseract 0–100); not a probability. */
+  confidence: number | null;
+  bbox: OcrBoundingBox | null;
+  used_as_evidence: boolean;
+}
+
+export interface OcrLine {
+  text: string;
+  bbox: OcrBoundingBox | null;
+  words: OcrWord[];
+}
+
+export interface OcrObservations {
+  provider: string;
+  provider_version: string | null;
+  languages: string;
+  status: 'text_found' | 'no_text' | 'skipped';
+  skipped_reason: string | null;
+  rotation_degrees: number;
+  duration_ms: number;
+  lines: OcrLine[];
+}
+
+export interface MatchEvidence {
+  brand: boolean;
+  strength: boolean;
+  pharmaceutical_form: boolean;
+  active_ingredients: string[];
+  all_active_ingredients: boolean;
+  manufacturer: boolean;
+}
+
+export interface RecognitionCandidate {
+  product_id: string;
+  medication_id: string;
+  brand_name: string;
+  manufacturer: string | null;
+  strength: string;
+  pharmaceutical_form: string;
+  package_description: string | null;
+  status: ProductStatus;
+  active_ingredients: string[];
+  match_level: MatchLevel;
+  evidence: MatchEvidence;
+}
+
+export interface RecognitionResponse {
+  status: RecognitionStatus;
+  reason: RecognitionReason | null;
+  candidates: RecognitionCandidate[];
+  candidates_truncated: boolean;
+  observed: { strengths: string[] };
+  ocr: OcrObservations;
+  image: {
+    source_format: 'JPEG' | 'PNG';
+    original_width: number;
+    original_height: number;
+    width: number;
+    height: number;
+  };
+  processing_ms: number;
+  disclaimer: string;
+}

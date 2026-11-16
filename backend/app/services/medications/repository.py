@@ -238,6 +238,36 @@ class MedicationRepository:
         )
         return self.session.scalars(statement).one_or_none()
 
+    def find_products_by_names(
+        self, normalized_names: Collection[str], *, limit: int
+    ) -> list[MedicationProduct]:
+        """Products whose brand, or one of whose active ingredients, has exactly one of the
+        given *normalized* names (used by photo recognition; exact matches only).
+
+        Returns at most ``limit`` products in deterministic order. Names are bound as
+        parameters.
+        """
+        if not normalized_names:
+            return []
+        names = list(normalized_names)
+        brand_match = MedicationProduct.medication_id.in_(
+            select(Medication.id).where(Medication.normalized_brand_name.in_(names))
+        )
+        ingredient_match = MedicationProduct.id.in_(
+            select(ProductActiveIngredient.product_id)
+            .join(ActiveIngredient)
+            .where(ActiveIngredient.normalized_name.in_(names))
+        )
+        statement = (
+            select(MedicationProduct)
+            .join(MedicationProduct.medication)
+            .where(or_(brand_match, ingredient_match))
+            .options(*_PRODUCT_DETAILS)
+            .order_by(Medication.normalized_brand_name, *_PRODUCT_ORDER)
+            .limit(limit)
+        )
+        return list(self.session.scalars(statement).unique())
+
 
 class OfficialDocumentRepository:
     def __init__(self, session: Session) -> None:

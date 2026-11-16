@@ -1,6 +1,6 @@
 # Mimari Notları
 
-Bu belge, Kilometre Taşı 6 itibarıyla **mevcut** backend altyapısını açıklar. Veritabanı şeması için:
+Bu belge, Kilometre Taşı 7 itibarıyla **mevcut** backend altyapısını açıklar. Veritabanı şeması için:
 [database-schema.md](database-schema.md) · API için: [api.md](api.md).
 
 ## Genel Yaklaşım
@@ -94,6 +94,19 @@ olarak kapatılması).
   tam rollback). Servisler `commit` yapmaz; yayın sırasında belge ve mevcut sürüm satırları
   `SELECT … FOR UPDATE` ile kilitlenir.
 - Tüm gözden geçirme ve yayın işlemleri `document_audit_events` tablosuna yazılır.
+
+### Fotoğrafla Tanıma (OCR → Aday Eşleştirme)
+
+- `app/services/recognition/`: `images` (bellekte doğrulama ve ön işleme, sıkıştırma bombası
+  koruması) → `ocr` (`OcrProvider`; uygulanan: stdin/stdout ile yerel Tesseract, geçici dosya yok)
+  → `text` (katalogun `normalize_name`'i, tam kelime eşleşmesi, güç sınırları) →
+  `MedicationRepository.find_products_by_names` (aday getirme) → `ranking` (kanıt seviyesi,
+  deterministik sıralama, sınıflandırma) → `service` (orkestrasyon).
+- `POST /api/v1/recognition/image` (`app/api/v1/routes/recognition.py`) ham gövdeyi boyut
+  sınırıyla okur ve işi thread havuzunda yürütür; `RecognitionRuntime` (`app.state.recognition`)
+  süreç başına eşzamanlı OCR sayısını sınırlar. Salt okunur oturum kullanılır; hazırlama
+  (`catalog_import_*`) verisi okunmaz. Görüntü ve OCR metni saklanmaz ve loglanmaz.
+- Ayrıntılar: [photo-recognition.md](photo-recognition.md).
 
 ### Katalog Verisi Aktarımı (Hazırlama → Onay → Yayın)
 

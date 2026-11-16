@@ -317,7 +317,7 @@ describe('recognition demo', () => {
   it('shows reasons and next actions when not recognised', async () => {
     await seedSettings();
     await renderApp('/scan/result?status=notFound');
-    expect(await screen.findByText('İlaç tanınamadı', {}, WAIT)).toBeTruthy();
+    expect(await screen.findByText('İlaç güvenilir şekilde tanınamadı.', {}, WAIT)).toBeTruthy();
     expect(screen.getByText('Ürün henüz veri tabanımızda olmayabilir')).toBeTruthy();
     expect(screen.getByTestId('rescan')).toBeTruthy();
   });

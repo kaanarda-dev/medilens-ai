@@ -16,6 +16,11 @@ def make_settings(**overrides: Any) -> Settings:
         "log_level": "WARNING",
         "cors_origins": ["http://localhost:8081"],
         "database_url": SQLITE_MEMORY_URL,
+        # Explicit values so that environment variables of the host / container (e.g. the
+        # Docker Compose import roots) never leak into tests.
+        "ingestion_import_root": None,
+        "catalog_import_root": None,
+        "catalog_allow_fictional_publication": False,
     }
     values.update(overrides)
     return Settings(**values)

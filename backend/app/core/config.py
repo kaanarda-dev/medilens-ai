@@ -83,6 +83,22 @@ class Settings(BaseSettings):
     # (isolated test / demo databases). Keep it false for development and production data.
     catalog_allow_fictional_publication: bool = False
 
+    # --- Photo recognition (self-hosted OCR; images are never stored) -------------------
+    recognition_max_upload_mb: int = Field(default=8, ge=1, le=25)
+    # Decompression-bomb guard: images with more pixels are refused before decoding.
+    recognition_max_pixels: int = Field(default=40_000_000, ge=1_000_000, le=100_000_000)
+    # Larger images are downscaled to this longest side before OCR.
+    recognition_max_side: int = Field(default=2400, ge=800, le=6000)
+    recognition_min_side: int = Field(default=64, ge=16, le=1000)
+    # Total OCR time budget per request (all rotation attempts together).
+    recognition_ocr_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+    # Concurrent OCR processes per API process; further requests get HTTP 503.
+    recognition_max_concurrency: int = Field(default=2, ge=1, le=16)
+    tesseract_cmd: str = "tesseract"
+    recognition_ocr_languages: str = Field(
+        default="tur+eng", pattern=r"^[a-z_]{3,8}(\+[a-z_]{3,8})*$"
+    )
+
     @field_validator(
         "database_url",
         "postgres_password",

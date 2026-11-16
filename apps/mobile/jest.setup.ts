@@ -18,8 +18,17 @@ jest.mock('expo-image-picker', () => ({
 // Camera hardware is simulated; tests drive permissions and scan events via `cameraMock`.
 jest.mock('expo-camera', () => require('./src/__tests__/expoCameraMock'));
 
+// File uploads / temporary file deletion are simulated via `fsMock`.
+jest.mock('expo-file-system', () => require('./src/__tests__/expoFileSystemMock'));
+
 // Every test must mock network calls explicitly.
 beforeEach(() => {
   require('./src/__tests__/expoCameraMock').cameraMock.reset();
+  require('./src/__tests__/expoFileSystemMock').fsMock.reset();
+  require('./src/features/recognition/session').clearSessions();
+  jest.mocked(require('expo-image-picker').launchImageLibraryAsync).mockImplementation(async () => ({
+    canceled: true,
+    assets: null,
+  }));
   globalThis.fetch = jest.fn(() => Promise.reject(new Error('Unexpected network request in test'))) as jest.Mock;
 });
