@@ -83,6 +83,10 @@ class Settings(BaseSettings):
     # (isolated test / demo databases). Keep it false for development and production data.
     catalog_allow_fictional_publication: bool = False
 
+    # --- Request protection ---------------------------------------------------------------
+    # Maximum body size of JSON requests (photo uploads have their own, larger limit).
+    request_max_body_kb: int = Field(default=64, ge=1, le=1024)
+
     # --- Photo recognition (self-hosted OCR; images are never stored) -------------------
     recognition_max_upload_mb: int = Field(default=8, ge=1, le=25)
     # Decompression-bomb guard: images with more pixels are refused before decoding.
@@ -152,6 +156,12 @@ class Settings(BaseSettings):
                 in INSECURE_PLACEHOLDER_PASSWORDS
             ):
                 raise ValueError("A placeholder POSTGRES_PASSWORD is not allowed in production.")
+            if self.database_url is not None:
+                url_password = make_url(self.database_url.get_secret_value()).password
+                if url_password and url_password.lower() in INSECURE_PLACEHOLDER_PASSWORDS:
+                    raise ValueError("A placeholder password in DATABASE_URL is not allowed.")
+            if self.catalog_allow_fictional_publication:
+                raise ValueError("CATALOG_ALLOW_FICTIONAL_PUBLICATION must be false in production.")
         return self
 
     @property

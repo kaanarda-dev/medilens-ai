@@ -13,9 +13,12 @@ import type { RecognitionCandidate, RecognitionResponse } from '@/api/types';
 
 import { cameraMock } from './expoCameraMock';
 import { fsMock } from './expoFileSystemMock';
-import { API, PRODUCT_ID, apiProduct, mockApi, notFound, renderApp, seedSettings } from './helpers';
+import { API, PRODUCT_ID, apiProduct, mockApi, notFound, preloadAppRoutes, renderApp, seedSettings } from './helpers';
 
 const WAIT = { timeout: 3000 };
+
+// Route modules load during file evaluation, not inside the first test's timeout.
+preloadAppRoutes();
 const PHOTO = 'file:///cache/Camera/photo-1.jpg';
 const OTHER_ID = '77777777-7777-4777-8777-777777777777';
 
@@ -266,6 +269,19 @@ describe('recognition progress and results', () => {
     await respond(422, { error: { code: 'invalid_image', message: 'corrupt', request_id: 't' } });
     expect(await screen.findByText('Fotoğraf okunamadı', {}, WAIT)).toBeTruthy();
     expect(screen.getByText('Yeni fotoğraf çek')).toBeTruthy();
+  });
+
+  it.each([
+    [500, 'internal_error'],
+    [503, 'database_unavailable'],
+  ])('shows a retryable error for HTTP %i (%s) without any candidate or demo result', async (status, code) => {
+    await openScan();
+    await captureAndConfirm();
+    await respond(status, { error: { code, message: 'server', request_id: 't' } });
+    expect(await screen.findByText('Tanıma tamamlanamadı', {}, WAIT)).toBeTruthy();
+    expect(screen.getByText('Tekrar dene')).toBeTruthy();
+    expect(screen.queryByText('Testilin')).toBeNull();
+    expect(screen.queryByText(/demo/i)).toBeNull();
   });
 
   it('shows the OCR text that was read', async () => {

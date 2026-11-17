@@ -1,6 +1,6 @@
 # Mimari Notları
 
-Bu belge, Kilometre Taşı 8 itibarıyla **mevcut** backend altyapısını açıklar. Veritabanı şeması için:
+Bu belge, Kilometre Taşı 9 itibarıyla **mevcut** backend altyapısını açıklar. Veritabanı şeması için:
 [database-schema.md](database-schema.md) · API için: [api.md](api.md).
 
 ## Genel Yaklaşım
@@ -23,7 +23,11 @@ CORSMiddleware            (yalnızca CORS_ORIGINS tanımlıysa)
 RequestContextMiddleware  istek kimliği, erişim logu, yakalanmamış istisna → JSON 500
   │
   ▼
-Exception handlers        HTTPException / doğrulama hataları → ortak hata zarfı
+BodySizeLimitMiddleware   JSON gövde sınırı (REQUEST_MAX_BODY_KB) → 413; /recognition/ hariç
+  │
+  ▼
+Exception handlers        HTTPException / doğrulama hataları → ortak hata zarfı;
+                          SQLAlchemy OperationalError → 503 database_unavailable
   │
   ▼
 api/v1 routes  ──▶  services (MedicationCatalog)  ──▶  repository  ──▶  db (Session)  ──▶  PostgreSQL
@@ -137,6 +141,14 @@ olarak kapatılması).
   alanlar public API şemalarında yoktur.
 - Belge hattı (`ingestion`) değişmeden kullanılır; katalog aktarımı belge doğrulama ve yayın
   kurallarını atlamaz. Ayrıntılar: [medication-data-onboarding.md](medication-data-onboarding.md).
+
+### Entegrasyon Testleri ve Pilot Hazırlığı
+
+- `tests/integration/test_pilot_e2e.py` tüm zinciri (katalog → belge → arama/GTIN → OCR →
+  asistan → kaynak doğrulama) geçici bir veritabanında, gerçek CLI ve API yollarıyla çalıştırır;
+  zincir oluşturucu `tests/fixtures/pilot_e2e/pipeline.py`, cihaz testi veritabanı aracı
+  `tests/tools/device_test_db.py` tarafından da kullanılır.
+- Ayrıntılar ve açık engeller: [pilot-readiness.md](pilot-readiness.md).
 
 ### Sağlık Kontrolleri
 

@@ -10,9 +10,12 @@ import type { AssistantAnswer } from '@/api/types';
 import { DEMO_IDS } from '@/data/demo/demoData';
 import { turkishUpperCase } from '@/lib/turkish';
 
-import { API, KUB_ID, PRODUCT_ID, apiProduct, mockApi, renderApp, seedSettings } from './helpers';
+import { API, KUB_ID, PRODUCT_ID, apiProduct, mockApi, preloadAppRoutes, renderApp, seedSettings } from './helpers';
 
 const WAIT = { timeout: 3000 };
+
+// Route modules load during file evaluation, not inside the first test's timeout.
+preloadAppRoutes();
 const OTHER_ID = '99999999-9999-4999-8999-999999999999';
 
 function answer(overrides: Partial<AssistantAnswer> = {}): AssistantAnswer {
@@ -150,6 +153,16 @@ describe('assistant (API mode)', () => {
     await openAssistant();
     await send('Nasıl saklanmalı?');
     expect(await screen.findByText(/zamanında hazırlanamadı/, {}, WAIT)).toBeTruthy();
+  });
+
+  it('shows a retryable error for server failures and never a demo answer', async () => {
+    mockBackend(() => ({ status: 503, body: { error: { code: 'database_unavailable', message: 'down', request_id: 't' } } }));
+    await openAssistant();
+    await send('Nasıl saklanmalı?');
+    expect(await screen.findByText(/Yanıt alınamadı/, {}, WAIT)).toBeTruthy();
+    expect(screen.getByText('Tekrar Dene')).toBeTruthy();
+    expect(screen.queryByText(/demo yanıtıdır/)).toBeNull();
+    expect(screen.queryByText('25°C altındaki oda sıcaklığında saklayınız (kurgusal).')).toBeNull();
   });
 
   it('cancels a running request', async () => {

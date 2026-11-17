@@ -32,7 +32,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "MediLens AI, ilaç kutusundaki barkodu ve karekodu (GS1 DataMatrix) okumak için kameranızı kullanır. Görüntü kaydedilmez veya gönderilmez.",
+          "cameraPermission": "MediLens AI, ilaç kutusundaki barkodu ve karekodu (GS1 DataMatrix) okumak ve isterseniz kutunun fotoğrafını çekmek için kameranızı kullanır. Barkod görüntüsü gönderilmez; fotoğraf yalnızca siz onayladığınızda metin okuma için sunucuya gönderilir ve saklanmaz.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }

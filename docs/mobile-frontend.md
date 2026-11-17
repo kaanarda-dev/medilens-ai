@@ -185,7 +185,14 @@ veri tabanı / ağ hatası ve tekrar deneme, sayfalama, demo modu ayrımı (ağ 
 barkod GTIN doğrulama ve API sorgusu, gerçek kamera akışı (taklit kamera ile; bkz.
 [barcode-scanning.md](barcode-scanning.md#10-testler)), asistan yanıtları / doz reddi / hata ve tekrar deneme,
 erişilebilirlik etiketleri; ayrıca GTIN, normalizasyon, parametre doğrulama, API servisi ve
-tema token'ları için birim testleri.
+tema token'ları için birim testleri. Asistan ve tanıma ekranlarında sunucu hataları (500/503)
+tekrar denenebilir hata olarak gösterilir; demo yanıtı veya aday gösterilmez.
+
+**Kararlılık (KT 9):** Ekran test dosyaları `preloadAppRoutes()` ile rota modüllerini dosya
+yüklenirken önceden yükler. Aksi hâlde soğuk Babel önbelleğinde (ilk çalıştırma, bağımlılık
+güncellemesi, CI) tüm rota ağacının dönüştürülmesi ilk testin 30 sn süresine yazılıyor ve her
+dosyanın ilk testi zaman aşımına uğruyordu. Zaman aşımları artırılmadı. Fiziksel cihaz
+prosedürü: [android-device-testing.md](android-device-testing.md).
 
 ## 10. Bilinen Sınırlamalar
 

@@ -274,7 +274,10 @@ içerir:
 | 404 | `not_found` | Kayıt yok veya herkese açık değil (`Medication not found.`, `Product not found.`, `Document not found.`) |
 | 405 | `method_not_allowed` | `GET` dışındaki yöntemler |
 | 422 | `validation_error` | Geçersiz UUID, `limit`/`offset` aralık dışı, `query` çok uzun, hatalı GTIN, geçersiz `document_type` |
+| 413 | `request_too_large` | JSON istek gövdesi `REQUEST_MAX_BODY_KB` sınırını aşıyor (fotoğraf yüklemesinin kendi sınırı vardır: `image_too_large`) |
+| 400 | `invalid_content_length` | Geçersiz `Content-Length` başlığı |
 | 500 | `internal_error` | Beklenmeyen hata (ayrıntı istemciye gösterilmez) |
+| 503 | `database_unavailable` | Veritabanına ulaşılamıyor veya sorgu iptal edildi; `Retry-After: 5` başlığı döner, sürücü mesajı gösterilmez |
 
 Doğrulama hatası örneği (gönderilen değer yanıta yansıtılmaz):
 

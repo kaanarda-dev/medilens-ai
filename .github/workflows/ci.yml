@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Manual runs for feature branches that have no pull request yet.
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -77,7 +79,7 @@ jobs:
         run: pytest
 
   mobile:
-    name: Mobile (TypeScript, ESLint, Jest)
+    name: Mobile (Expo compatibility, TypeScript, ESLint, Jest)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -94,6 +96,10 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Expo SDK dependency compatibility
+        # Fails when installed packages drift from the versions the Expo SDK expects.
+        run: npx expo install --check
 
       - name: TypeScript type check
         run: npm run typecheck

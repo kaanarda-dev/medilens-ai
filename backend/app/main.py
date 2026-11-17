@@ -16,7 +16,11 @@ from app.api.v1.router import api_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
-from app.core.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
+from app.core.middleware import (
+    REQUEST_ID_HEADER,
+    BodySizeLimitMiddleware,
+    RequestContextMiddleware,
+)
 from app.db.session import create_db_engine, create_session_factory
 from app.services.assistant.service import AssistantRuntime
 from app.services.recognition.service import RecognitionRuntime
@@ -67,7 +71,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_exception_handlers(app)
 
     # Middleware added last runs first: CORS wraps the request context middleware so
-    # that even generated 500 responses carry CORS headers.
+    # that even generated 500 responses carry CORS headers; the body size limit runs inside
+    # the request context (its 413 responses carry the request id).
+    app.add_middleware(
+        BodySizeLimitMiddleware,
+        max_bytes=settings.request_max_body_kb * 1024,
+        exempt_prefixes=(f"{settings.api_v1_prefix}/recognition/",),
+    )
     app.add_middleware(RequestContextMiddleware)
     if settings.cors_origins:
         app.add_middleware(

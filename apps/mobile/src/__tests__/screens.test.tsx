@@ -13,12 +13,16 @@ import {
   apiProduct,
   mockApi,
   notFound,
+  preloadAppRoutes,
   renderApp,
   seedSettings,
   storedSettings,
 } from './helpers';
 
 const WAIT = { timeout: 3000 };
+
+// Route modules load during file evaluation, not inside the first test's timeout.
+preloadAppRoutes();
 
 function emptySearch() {
   return { body: { items: [], total: 0, limit: 20, offset: 0 } };
