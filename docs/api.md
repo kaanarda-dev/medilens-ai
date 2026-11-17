@@ -21,6 +21,7 @@ OpenAPI şeması: `/api/v1/openapi.json`
 | GET | `/api/v1/products/{product_id}/documents` | Ürünün herkese açık resmî belge sürümleri (meta veri) |
 | GET | `/api/v1/documents/{document_id}/sections` | Herkese açık bir belgenin bölümleri |
 | POST | `/api/v1/recognition/image` | Fotoğrafla tanıma: ham JPEG/PNG gövde → OCR gözlemleri + katalog adayları (ayrıntılar: [photo-recognition.md](photo-recognition.md)) |
+| POST | `/api/v1/assistant/ask` | Kaynağa dayalı asistan: `{product_id, question}` → seçili ürünün current/doğrulanmış belgelerinden alıntılar + kaynaklar; ret, yetersiz kanıt ve çelişki durumları (ayrıntılar: [medication-rag.md](medication-rag.md)) |
 
 Kimlikler (`medication_id`, `product_id`, `document_id`) UUID'dir; geçersiz bir UUID `422`
 döndürür.

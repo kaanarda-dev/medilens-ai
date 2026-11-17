@@ -1,6 +1,6 @@
 # Mimari Notları
 
-Bu belge, Kilometre Taşı 7 itibarıyla **mevcut** backend altyapısını açıklar. Veritabanı şeması için:
+Bu belge, Kilometre Taşı 8 itibarıyla **mevcut** backend altyapısını açıklar. Veritabanı şeması için:
 [database-schema.md](database-schema.md) · API için: [api.md](api.md).
 
 ## Genel Yaklaşım
@@ -94,6 +94,17 @@ olarak kapatılması).
   tam rollback). Servisler `commit` yapmaz; yayın sırasında belge ve mevcut sürüm satırları
   `SELECT … FOR UPDATE` ile kilitlenir.
 - Tüm gözden geçirme ve yayın işlemleri `document_audit_events` tablosuna yazılır.
+
+### Kaynağa Dayalı Asistan (Erişim → Kanıt → Yanıt)
+
+- `app/services/assistant/`: `questions` → `safety` → `documents` (seçili ürünün yalnızca current
+  + doğrulanmış belgeleri; `is_publicly_visible` ile çift kontrol) → `passages` (ofsetli dilimler)
+  → `topics` → `retrieval` (`Retriever`; uygulanan: BM25 + Türkçe önek kökleri) → `evidence`
+  (yeterlilik, çelişki) → `generation` (`AnswerGenerator`: çıkarımsal varsayılan, LLM isteğe
+  bağlı) → `citations` (korpusa karşı doğrulama) → `service` (zaman bütçesi, içerik içermeyen log).
+- `POST /api/v1/assistant/ask` salt okunur oturumla çalışır; `AssistantRuntime`
+  (`app.state.assistant`) yapılandırmadan üreticiyi seçer (anahtar yoksa daima çıkarımsal).
+  Sorular ve yanıtlar saklanmaz. Ayrıntılar: [medication-rag.md](medication-rag.md).
 
 ### Fotoğrafla Tanıma (OCR → Aday Eşleştirme)
 

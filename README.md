@@ -6,15 +6,15 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 > **Önemli:** MediLens AI bir **ilaç bilgilendirme** uygulamasıdır. Tanı koymaz, tedavi
 > önermez ve hekim ya da eczacı görüşünün yerine geçmez.
 
-> **Proje durumu:** Kilometre Taşı 0–7 tamamlandı: altyapı, ilaç veritabanı, salt okunur API,
+> **Proje durumu:** Kilometre Taşı 0–8 tamamlandı: altyapı, ilaç veritabanı, salt okunur API,
 > yerel KÜB/KT PDF içe aktarma + insan doğrulaması, Claude Design tasarımlarından uygulanan
 > mobil arayüz, **gerçek kamera ile GS1 DataMatrix / EAN-13 barkod okuma**, **doğrulanmış
 > ilaç verisi aktarımı için hazırlama → inceleme → onay → yayın iş akışı** ve **ambalaj
-> fotoğrafından OCR (Tesseract) + muhafazakâr katalog eşleştirmesi**. Mobil uygulamada arama,
-> ilaç/ürün ayrıntısı, resmi belge görüntüleme, barkod/GTIN sorgusu ve fotoğrafla tanıma gerçek
-> API ile çalışır; **yapay zekâ asistanı yalnızca açıkça etiketli demo** olarak çalışır.
-> **Veritabanında henüz gerçek ilaç verisi yoktur**; bu yüzden API modunda tanıma ve barkod bugün
-> eşleşme üretmez. Barkod ve fotoğraf sonuçları ürünün orijinal olduğunu doğrulamaz, tıbbi
+> fotoğrafından OCR (Tesseract) + muhafazakâr katalog eşleştirmesi** ve **resmî belgelere dayalı
+> asistan (çıkarımsal RAG)**. Mobil uygulamada arama, ilaç/ürün ayrıntısı, resmi belge
+> görüntüleme, barkod/GTIN sorgusu, fotoğrafla tanıma ve asistan gerçek API ile çalışır; demo
+> modu açıkça etiketlidir. **Veritabanında henüz gerçek ilaç verisi yoktur**; bu yüzden API
+> modunda tanıma, barkod ve asistan bugün eşleşme veya yanıt üretmez. Barkod ve fotoğraf sonuçları ürünün orijinal olduğunu doğrulamaz, tıbbi
 > doğrulama değildir ve İTS'ye bağlanmaz.
 
 ---
@@ -30,6 +30,7 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 - [Resmî Belge İçe Aktarma (KÜB/KT)](#resmî-belge-içe-aktarma-kübkt)
 - [Doğrulanmış İlaç Verisi Aktarımı](#doğrulanmış-ilaç-verisi-aktarımı)
 - [Fotoğrafla İlaç Tanıma](#fotoğrafla-ilaç-tanıma)
+- [Kaynağa Dayalı İlaç Asistanı](#kaynağa-dayalı-ilaç-asistanı)
 - [Docker Talimatları](#docker-talimatları)
 - [Backend'i Başlatma (Docker Olmadan)](#backendi-başlatma-docker-olmadan)
 - [Expo Uygulamasını Başlatma](#expo-uygulamasını-başlatma)
@@ -52,7 +53,7 @@ anlamasına yardımcı olmayı hedefleyen, Türkçe, yapay zekâ destekli bir mo
 | 1 | Fotoğrafla ilaç tanıma | İlaç ambalajının fotoğrafından ilacı tanımlama | Temel uygulandı (KT 7: OCR + katalog eşleştirme, kullanıcı onayı) |
 | 2 | Barkodla tanıma | GS1 DataMatrix ve EAN barkodlarını okuyup doğrulanmış kayıtlarla eşleştirme | Uygulandı (KT 5) — veri tabanı henüz boş |
 | 3 | Resmî ilaç bilgileri | Resmî KÜB/KT belgelerine dayanan, anlaşılır ilaç bilgisi sunma | Planlandı |
-| 4 | Yapay zekâ ilaç asistanı | Kaynak gösteren, RAG (retrieval-augmented generation) tabanlı soru-cevap | Planlandı |
+| 4 | Yapay zekâ ilaç asistanı | Kaynak gösteren, RAG (retrieval-augmented generation) tabanlı soru-cevap | Temel uygulandı (KT 8: çıkarımsal mod; LLM isteğe bağlı) |
 
 ## Teknoloji Yığını
 
@@ -285,6 +286,22 @@ kaynak **Tesseract** (`tur+eng`) metni okur ve okunan ad, güç, form ve etken m
 - Bulut OCR, görsel-dil modeli, LLM veya RAG yoktur. Gerçek ambalajlarda ve cihazda doğruluk
   ölçülmemiştir.
 
+## Kaynağa Dayalı İlaç Asistanı
+
+Seçili ürün hakkındaki sorular **yalnızca o ürünün current ve doğrulanmış resmî KÜB/KT
+belgelerinden** yanıtlanır. Ayrıntılar: **[docs/medication-rag.md](docs/medication-rag.md)**.
+
+- `POST /api/v1/assistant/ask` — `{product_id, question}`; yanıt durumu, kanıt durumu, mod,
+  alıntılar ve yapılandırılmış kaynaklar (belge, sürüm, bölüm, sayfa) döner.
+- **Çıkarımsal mod (varsayılan):** resmî pasajlar **aynen** alıntılanır; yapay zekâ metin
+  üretmez, harici servis veya API anahtarı gerekmez. PostgreSQL'den uygunluk filtreli yükleme +
+  Türkçe önek kökleriyle BM25 erişimi; yetersiz kanıtta `insufficient_evidence`.
+- **LLM modu (isteğe bağlı, varsayılan kapalı):** yalnızca `ASSISTANT_GENERATION_MODE=llm`,
+  `ASSISTANT_LLM_PROVIDER=anthropic` ve açık `ASSISTANT_LLM_API_KEY` ile; çıktı kaynak ve sayı
+  denetiminden geçmezse çıkarımsal yanıt gösterilir. Canlı API ile denenmedi.
+- Kişisel doz, başlama/bırakma, teşhis ve ilaç değişikliği soruları reddedilir; acil durumda
+  112 / UZEM 114 yönlendirmesi yapılır. Sorular saklanmaz ve loglanmaz.
+
 ## Docker Talimatları
 
 Docker Compose; **PostgreSQL** (`db`) ve **FastAPI backend** (`api`) servislerini çalıştırır.
@@ -388,7 +405,9 @@ Ayarlar (açık / koyu / sistem teması). Ayrıntılar: **[docs/mobile-frontend.
 - **Kamera sekmesi** (fotoğrafla tanıma) gerçek kamera ve galeriyi kullanır; API modunda fotoğraf
   önizlemeden sonra OCR için backend'e gönderilir (saklanmaz), demo modunda hiçbir yere gönderilmez
   ve sonuç etiketli kurgusal senaryodur. Ayrıntılar: [docs/photo-recognition.md](docs/photo-recognition.md).
-- Yapay zekâ asistanı bu sürümde her iki modda da demo olarak çalışır ve öyle etiketlenir.
+- **Asistan** API modunda seçili ürünün resmî belgelerinden alıntılarla yanıt verir (kaynak
+  kartları ilgili belge bölümünü açar); demo modunda önceki deterministik demo yanıtları
+  kullanılır. Ayrıntılar: [docs/medication-rag.md](docs/medication-rag.md).
 
 `EXPO_PUBLIC_API_BASE_URL` değerleri:
 
@@ -430,6 +449,11 @@ yazmayın.** Değeri değiştirdikten sonra Expo sunucusunu yeniden başlatın.
 | `RECOGNITION_OCR_TIMEOUT_SECONDS` | `20` | İstek başına toplam OCR süresi |
 | `RECOGNITION_MAX_CONCURRENCY` | `2` | Süreç başına eşzamanlı OCR; fazlası `503 recognition_busy` |
 | `TESSERACT_CMD` | `tesseract` | Tesseract programının yolu (Docker imajında kurulu) |
+| `ASSISTANT_GENERATION_MODE` | `extractive` | `llm` yalnızca sağlayıcı ve anahtarla birlikte etkili olur |
+| `ASSISTANT_LLM_PROVIDER` | boş | `anthropic` (isteğe bağlı; `pip install -e ".[llm]"`) |
+| `ASSISTANT_LLM_API_KEY` | boş | LLM için açık API anahtarı; boşsa harici çağrı yapılmaz |
+| `ASSISTANT_LLM_MODEL` | `claude-opus-5-5` | LLM modeli |
+| `ASSISTANT_TIMEOUT_SECONDS` | `20` | Soru başına toplam süre (LLM için `ASSISTANT_LLM_TIMEOUT_SECONDS`, 12) |
 
 Gelişmiş tanıma ayarları: `RECOGNITION_MAX_PIXELS` (40 000 000), `RECOGNITION_MAX_SIDE` (2400),
 `RECOGNITION_MIN_SIDE` (64), `RECOGNITION_OCR_LANGUAGES` (`tur+eng`).
@@ -456,6 +480,7 @@ Gelişmiş (isteğe bağlı): `DB_POOL_SIZE` (5), `DB_MAX_OVERFLOW` (10), `DB_CO
 | GET | `/api/v1/products/{product_id}/documents` | Herkese açık KÜB/KT sürümleri (meta veri, önce `current`); `document_type` filtresi |
 | GET | `/api/v1/documents/{document_id}/sections` | Herkese açık bir belgenin bölümleri (`section_order` sırasıyla) |
 | POST | `/api/v1/recognition/image` | Ambalaj fotoğrafı (ham JPEG/PNG) → OCR + katalog adayları; yazma yapmaz, görüntü saklanmaz |
+| POST | `/api/v1/assistant/ask` | Seçili ürünün resmî belgelerinden kaynaklı yanıt (çıkarımsal); soru saklanmaz |
 | GET | `/docs`, `/redoc` | OpenAPI dokümantasyonu (production'da varsayılan olarak kapalı) |
 | GET | `/api/v1/openapi.json` | OpenAPI şeması |
 
@@ -645,6 +670,7 @@ medilens-ai/
 │   │   │   ├── ingestion/       # PDF doğrulama, metin, sınıflandırma, bölümler, eşleştirme, iş akışı
 │   │   │   ├── catalog_import/  # Katalog aktarımı: manifest, CSV/JSON, eşleştirme, onay, yayın
 │   │   │   ├── recognition/     # Fotoğraf tanıma: görüntü doğrulama, OCR, normalizasyon, sıralama
+│   │   │   ├── assistant/       # Kaynağa dayalı asistan: erişim, kanıt, üretim, kaynaklar, güvenlik
 │   │   │   └── barcode/, rag/   # yer tutucu
 │   │   ├── cli/                 # Yönetim CLI'si: python -m app.cli documents … | catalog …
 │   │   └── main.py              # Uygulama fabrikası: create_app()
@@ -665,6 +691,7 @@ medilens-ai/
 │   ├── barcode-scanning.md      # Kamera ile barkod / GS1 DataMatrix okuma
 │   ├── medication-data-onboarding.md  # Doğrulanmış ilaç verisi aktarımı ve GTIN eşleme
 │   ├── photo-recognition.md     # Fotoğrafla tanıma: OCR, eşleştirme, gizlilik, değerlendirme
+│   ├── medication-rag.md        # Kaynağa dayalı asistan (RAG): erişim, kaynaklar, güvenlik
 │   ├── architecture.md
 │   └── database-schema.md       # Veritabanı şeması ve ER diyagramı
 ├── .github/workflows/ci.yml
@@ -693,8 +720,12 @@ medilens-ai/
 
 ## Mevcut Sınırlamalar
 
-- Yapay zekâ asistanı uygulanmamıştır (demo). Barkod tarama ve fotoğrafla tanıma uygulanmıştır,
-  ancak veri tabanı boş olduğu için gerçek kutular şu anda "bulunamadı / tanınamadı" sonucunu verir.
+- Barkod tarama, fotoğrafla tanıma ve asistan uygulanmıştır, ancak veri tabanı boş olduğu için
+  gerçek kutular şu anda "bulunamadı / tanınamadı" sonucunu verir ve asistanın yanıtlayacağı
+  yayımlanmış belge yoktur.
+- Asistan yalnızca küçük, kurgusal bir fikstür setinde değerlendirilmiştir; gerçek belgelerde
+  güvenilirlik ölçülmemiştir. Sözcüksel erişim eşanlamlıları yakalamaz; konuşma bağlamı yoktur;
+  LLM modu canlı API ile denenmemiştir.
 - Fotoğrafla tanıma yalnızca kurgusal sentetik görüntülerde (Docker'da gerçek Tesseract ile)
   değerlendirilmiştir; gerçek ambalajlarda ve fiziksel cihazda doğrulanmamıştır. Bulanık
   eşleştirme yoktur (OCR hatası eşleşmemeye yol açar). Fotoğraf kendi backend'inize gönderilir;
@@ -717,8 +748,8 @@ medilens-ai/
 - Arama, normalize edilmiş adlarda kısmi (alt dize) eşleşmedir; bulanık (fuzzy) arama, eş
   anlamlı ve yazım hatası toleransı yoktur. `LIKE '%terim%'` sorguları indeks kullanmaz;
   büyük veri hacminde `pg_trgm` indeksi gerekebilir.
-- Mobil uygulamada LLM/RAG yoktur; asistan etiketli demo olarak sunulur. Görsel-dil modeli veya
-  bulut görüntü API'si kullanılmaz.
+- Görsel-dil modeli veya bulut görüntü API'si kullanılmaz; asistanın varsayılan modu metin
+  üretmez (resmî pasaj alıntısı).
 - Barkod okuma gerçek bir cihazda **doğrulanmamıştır** (taklit kamera ile Jest testleri ve
   Android JS paketi derlemesiyle doğrulandı). GS1 ayırıcılarının (GS) korunması platforma
   bağlıdır; ayrıntılar: [docs/barcode-scanning.md](docs/barcode-scanning.md#11-platform-sınırlamaları).
@@ -739,7 +770,7 @@ medilens-ai/
 | 5 | Gerçek Barkod ve GS1 DataMatrix Okuma | ✅ Tamamlandı |
 | 6 | Doğrulanmış İlaç Verisi Aktarımı ve GTIN Eşleme (iş akışı; gerçek veri henüz yok) | ✅ Tamamlandı |
 | 7 | Fotoğrafla Tanıma Temeli (OCR + muhafazakâr aday eşleştirme) | ✅ Tamamlandı |
+| 8 | Kaynağa Dayalı İlaç Asistanı (çıkarımsal RAG; LLM isteğe bağlı) | ✅ Tamamlandı |
 | — | Resmî KÜB/KT belgelerinin işlenmesi ve ilaç bilgisi ekranları | Planlandı |
-| — | RAG tabanlı yapay zekâ ilaç asistanı | Planlandı |
 
 Sonraki kilometre taşlarının sıralaması kesinleşmemiştir.

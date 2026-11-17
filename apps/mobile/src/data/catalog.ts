@@ -12,7 +12,8 @@ import type { MedilensApi } from '@/api/medilensApi';
 import { demoCatalog } from '@/data/demo/demoCatalog';
 import type { DataMode } from '@/settings/SettingsProvider';
 
-export type CatalogSource = MedilensApi & { mode: DataMode };
+/** Catalogue reads only; the assistant endpoint is API-only and never part of the demo source. */
+export type CatalogSource = Omit<MedilensApi, 'askAssistant'> & { mode: DataMode };
 
 export const apiCatalog: CatalogSource = { ...medilensApi, mode: 'api' };
 

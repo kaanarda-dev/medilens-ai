@@ -181,3 +181,40 @@ export interface RecognitionResponse {
   processing_ms: number;
   disclaimer: string;
 }
+
+// --- Source-grounded assistant (POST /assistant/ask; backend/app/schemas/assistant.py) ------
+
+export type AssistantStatus = 'answered' | 'insufficient_evidence' | 'no_documents' | 'refused';
+export type AssistantEvidenceStatus = 'sufficient' | 'insufficient' | 'conflicting' | 'none' | 'not_evaluated';
+
+export interface AssistantCitation {
+  id: string;
+  document_id: string;
+  document_type: DocumentType;
+  document_title: string;
+  document_version: string | null;
+  publication_date: string | null;
+  section_id: string;
+  section_key: string;
+  section_heading: string;
+  page_number: number | null;
+  passage_index: number;
+  char_start: number;
+  char_end: number;
+}
+
+export interface AssistantAnswer {
+  status: AssistantStatus;
+  evidence_status: AssistantEvidenceStatus;
+  /** extractive: verbatim document passages (no generative AI); llm: cited generated statements. */
+  mode: 'extractive' | 'llm';
+  message: string;
+  excerpts: { citation_id: string; text: string }[];
+  statements: { text: string; citation_ids: string[] }[];
+  citations: AssistantCitation[];
+  safety: { status: 'allowed' | 'refused' | 'emergency'; category: string | null };
+  product: { id: string; brand_name: string; strength: string; pharmaceutical_form: string };
+  notices: string[];
+  processing_ms: number;
+  disclaimer: string;
+}

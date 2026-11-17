@@ -4,6 +4,7 @@
  */
 import type {
   DocumentSectionsResponse,
+  AssistantAnswer,
   DocumentType,
   MedicationDetailResponse,
   MedicationSearchResponse,
@@ -14,6 +15,7 @@ import { apiClient } from '@/lib/http';
 import type { HttpClient } from '@/lib/http';
 
 export const SEARCH_PAGE_SIZE = 20;
+export const ASSISTANT_TIMEOUT_MS = 30_000;
 
 export function createMedilensApi(client: HttpClient = apiClient) {
   const id = (value: string) => encodeURIComponent(value);
@@ -35,6 +37,13 @@ export function createMedilensApi(client: HttpClient = apiClient) {
       }),
     getDocumentSections: (documentId: string) =>
       client.get<DocumentSectionsResponse>(`/documents/${id(documentId)}/sections`),
+    /** Source-grounded assistant (POST /assistant/ask); cancellable, bounded timeout. */
+    askAssistant: (productId: string, question: string, options: { signal?: AbortSignal } = {}) =>
+      client.post<AssistantAnswer>(
+        '/assistant/ask',
+        { product_id: productId, question },
+        { signal: options.signal, timeoutMs: ASSISTANT_TIMEOUT_MS },
+      ),
   };
 }
 

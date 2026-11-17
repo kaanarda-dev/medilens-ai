@@ -13,6 +13,8 @@ type ChatBubbleProps = {
   text: string;
   kind?: ChatBubbleKind;
   isDemo?: boolean;
+  /** Mode label for real answers, e.g. "Belge alıntısı" (shown like the demo tag). */
+  tag?: string;
   children?: ReactNode;
 };
 
@@ -20,7 +22,7 @@ type ChatBubbleProps = {
  * Chat bubble (design: max ~85 % width, r18 with a 6 px "tail" corner; sources below the
  * bubble). Demo answers carry a visible "DEMO YANIT" tag.
  */
-export function ChatBubble({ role, text, kind = 'answer', isDemo = false, children }: ChatBubbleProps) {
+export function ChatBubble({ role, text, kind = 'answer', isDemo = false, tag, children }: ChatBubbleProps) {
   const { colors, scheme } = useTheme();
   const isUser = role === 'user';
 
@@ -58,7 +60,7 @@ export function ChatBubble({ role, text, kind = 'answer', isDemo = false, childr
             : { backgroundColor: colors.bg.surface, borderColor: colors.border.default },
         ]}
         accessible
-        accessibilityLabel={`${isDemo ? 'Demo yanıt' : 'Asistan'}: ${title ? `${title}. ` : ''}${text}`}
+        accessibilityLabel={`${isDemo ? 'Demo yanıt' : (tag ?? 'Asistan')}: ${title ? `${title}. ` : ''}${text}`}
         accessibilityLiveRegion="polite"
       >
         {title ? (
@@ -70,10 +72,10 @@ export function ChatBubble({ role, text, kind = 'answer', isDemo = false, childr
           </View>
         ) : null}
         <AppText variant="body">{text}</AppText>
-        {isDemo ? (
+        {isDemo || tag ? (
           <View style={[styles.demoTag, { backgroundColor: colors.bg.subtle }]}>
             <AppText variant="overline" color={colors.text.secondary}>
-              Demo yanıt
+              {isDemo ? 'Demo yanıt' : tag}
             </AppText>
           </View>
         ) : null}

@@ -377,7 +377,7 @@ describe('assistant (demo)', () => {
   });
 
   it('refuses dosing questions and shows the empty-state suggestions', async () => {
-    await seedSettings();
+    await seedSettings({ dataMode: 'demo' });
     await renderApp('/assistant');
     expect(await screen.findByText('Önerilen sorular', {}, WAIT)).toBeTruthy();
     await fireEvent.press(screen.getByText('Günde kaç tane almalıyım?'));
@@ -385,7 +385,7 @@ describe('assistant (demo)', () => {
   });
 
   it('shows the error state and retries', async () => {
-    await seedSettings();
+    await seedSettings({ dataMode: 'demo' });
     await renderApp('/assistant');
     await fireEvent.press(await screen.findByTestId('assistant-demo-error', {}, WAIT));
     await fireEvent.press(screen.getByText('Nasıl saklanmalı?'));

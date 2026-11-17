@@ -95,6 +95,16 @@ class Settings(BaseSettings):
     # Concurrent OCR processes per API process; further requests get HTTP 503.
     recognition_max_concurrency: int = Field(default=2, ge=1, le=16)
     tesseract_cmd: str = "tesseract"
+
+    # --- Source-grounded assistant -------------------------------------------------------
+    # "extractive" (default): verbatim official passages + citations, no external calls.
+    # "llm": only effective with an explicit provider AND API key; otherwise extractive.
+    assistant_generation_mode: Literal["extractive", "llm"] = "extractive"
+    assistant_llm_provider: Literal["anthropic"] | None = None
+    assistant_llm_model: str = "claude-opus-5-5"
+    assistant_llm_api_key: SecretStr | None = None
+    assistant_llm_timeout_seconds: float = Field(default=12.0, gt=0, le=120)
+    assistant_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
     recognition_ocr_languages: str = Field(
         default="tur+eng", pattern=r"^[a-z_]{3,8}(\+[a-z_]{3,8})*$"
     )
@@ -105,6 +115,8 @@ class Settings(BaseSettings):
         "api_docs_enabled",
         "ingestion_import_root",
         "catalog_import_root",
+        "assistant_llm_provider",
+        "assistant_llm_api_key",
         mode="before",
     )
     @classmethod
