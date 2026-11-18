@@ -363,8 +363,12 @@ Notlar:
 - PostgreSQL verisi `medilens_postgres_data` adlı kalıcı Docker volume'ünde saklanır.
 - PostgreSQL portu yalnızca `127.0.0.1` adresine açılır (varsayılan `5432`, `POSTGRES_PORT`
   ile değiştirilebilir).
-- API portu (varsayılan `8000`, `API_PORT`) tüm ağ arayüzlerine açılır; böylece aynı ağdaki
-  bir telefon Expo Go ile backend'e erişebilir.
+- API portu (varsayılan `8000`, `API_PORT`) varsayılan olarak **yalnızca `127.0.0.1`**'de
+  yayımlanır. Fiziksel cihaz testi için `API_BIND_ADDRESS` geçici olarak bilgisayarın LAN IP'sine
+  ayarlanır (yalnızca güvenilir ağda) veya USB ile `adb reverse` kullanılır; ayrıntılar:
+  [docs/android-device-testing.md](docs/android-device-testing.md#3-backend-bağlantısı).
+- Kod değiştiyse imajı yeniden derleyin: `docker compose build api` (çalışan konteyner kodu
+  imajdan alır; eski bir imajda sonraki kilometre taşlarının uç noktaları bulunmaz).
 - Her iki servisin de Docker sağlık kontrolü (healthcheck) vardır.
 
 ## Backend'i Başlatma (Docker Olmadan)
@@ -440,7 +444,8 @@ Ayarlar (açık / koyu / sistem teması). Ayrıntılar: **[docs/mobile-frontend.
 |-------|-------|
 | iOS simülatörü / web | `http://localhost:8000` |
 | Android emülatörü | `http://10.0.2.2:8000` |
-| Fiziksel cihaz (Expo Go) | `http://<bilgisayarınızın-yerel-IP-adresi>:8000` |
+| Fiziksel cihaz, USB (`adb reverse tcp:8000 tcp:8000`) | `http://localhost:8000` |
+| Fiziksel cihaz, güvenilir Wi-Fi (`API_BIND_ADDRESS=<LAN-IP>`) | `http://<bilgisayarınızın-yerel-IP-adresi>:8000` |
 
 `EXPO_PUBLIC_*` değişkenleri uygulama paketine gömülür; **bu değişkenlere asla gizli bilgi
 yazmayın.** Değeri değiştirdikten sonra Expo sunucusunu yeniden başlatın.
@@ -463,6 +468,7 @@ yazmayın.** Değeri değiştirdikten sonra Expo sunucusunu yeniden başlatın.
 | `POSTGRES_DB` | `medilens` | Veritabanı adı |
 | `DATABASE_URL` | boş | İsteğe bağlı tam SQLAlchemy URL'si; doluysa `POSTGRES_*` değerlerinin yerine geçer |
 | `API_PORT` | `8000` | Compose'un API konteyneri için açtığı host portu |
+| `API_BIND_ADDRESS` | `127.0.0.1` | API'nin yayımlandığı host arayüzü; cihaz testinde geçici olarak LAN IP'si |
 | `INGESTION_MAX_FILE_SIZE_MB` | `20` | İçe aktarılacak PDF için en büyük boyut |
 | `INGESTION_MAX_PAGES` | `200` | İçe aktarılacak PDF için en fazla sayfa |
 | `INGESTION_IMPORT_ROOT` | boş (Docker'da `/imports`) | Doluysa CLI yalnızca bu dizindeki dosyaları okur |

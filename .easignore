@@ -1,0 +1,63 @@
+# EAS Build upload filter (repository root). EAS CLI uses this file INSTEAD OF every
+# .gitignore in the repository, so the .gitignore rules are repeated below.
+# Goal: upload only what the mobile build needs (apps/mobile), never the backend, test
+# fixtures, design references, documentation, environment files or keys.
+# Verify before a cloud build:
+#   cd apps/mobile && npx eas-cli build:inspect --platform android --profile development \
+#     --stage archive --output ../../.eas-archive-check
+
+# --- Not needed for the mobile build -----------------------------------------------
+/backend/
+/docs/
+/design/
+/.github/
+/docker-compose.yml
+/README.md
+/.eas-archive-check/
+.git
+
+# --- Environment & secrets (all .env files, including apps/mobile/.env) -----------
+.env
+.env.*
+*.pem
+*.key
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+
+# --- Python ------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# --- Node / Expo (from .gitignore and apps/mobile/.gitignore) -----------------------
+node_modules/
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+*.tsbuildinfo
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.metro-health-check*
+.kotlin/
+*.orig.*
+apps/mobile/ios/
+apps/mobile/android/
+coverage/
+
+# --- Editors & OS ------------------------------------------------------------------
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Local data --------------------------------------------------------------------
+*.sql.gz
+*.dump
+uploads/

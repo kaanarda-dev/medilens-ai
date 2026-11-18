@@ -60,8 +60,9 @@ services:
       # Fictional test batches are never published to this database.
       CATALOG_ALLOW_FICTIONAL_PUBLICATION: "false"
     ports:
-      # Exposed on all interfaces so a phone running Expo Go on the same network can reach it.
-      - "${API_PORT:-8000}:8000"
+      # Loopback only by default. For physical-device testing set API_BIND_ADDRESS to this
+      # computer's LAN IP (trusted network only, temporarily) — see docs/android-device-testing.md.
+      - "${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy

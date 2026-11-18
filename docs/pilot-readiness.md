@@ -161,7 +161,7 @@ CI'ın çalışması için dalın push edilmesi ve PR açılması (veya `workflo
 | Yükleme sınırları | Fotoğraf 8 MB, piksel sınırı, OCR süre sınırı ve eşzamanlılık sınırı (2) mevcut | ✅ |
 | Belge yayın yolları | Yazma yalnızca yerel CLI; içe aktarma kök dizini, onay bayrakları, `SELECT … FOR UPDATE`, denetim kaydı | ✅; `--actor` doğrulanmış kimlik değil |
 | PostgreSQL portu | Compose yalnızca `127.0.0.1`'e yayımlıyor | ✅ |
-| API portu | Expo Go için tüm arayüzlere açık (geliştirme) | ⚠️ Bilinçli; yalnızca güvenilir ağda |
+| API portu | Varsayılan olarak yalnızca `127.0.0.1`; cihaz testi için `API_BIND_ADDRESS` ile geçici LAN yayını | ✅ (cihaz testi hazırlığında daraltıldı) |
 | Aktarım güvenliği | Uygulamada HTTPS yok (ters vekilde sonlandırılmalı); Android release derlemeleri düz `http`'yi varsayılan olarak engeller | ❌ Production için TLS gerekli |
 
 ### Herkese açık kullanım için gerekenler — **production dağıtım engelli**
@@ -179,7 +179,9 @@ bu kilometre taşına bilinçli olarak eklenmedi.
 
 ## 7. Fiziksel Cihaz Doğrulaması
 
-**Yapılmadı.** Bu makinede Android SDK / `adb` yoktur ve bağlı cihaz bulunmamaktadır. Web
+**Yapılmadı.** Bu makinede Android SDK / `adb` yoktur ve bağlı cihaz bulunmamaktadır. EAS
+geliştirme derlemesi yapılandırması (`apps/mobile/eas.json`, `expo-dev-client`) hazırdır; derleme
+Expo hesabıyla giriş ve onay bekler. Web
 ekran görüntüleri cihaz testinin yerine geçmez. Uygulanabilir prosedür ve sonuç kayıt şablonu:
 [android-device-testing.md](android-device-testing.md). Cihazda eşleşen akışları denemek için
 kurgusal verili **ayrı** bir veritabanı şu araçla oluşturulur (adı `_device_test` ile bitmeyen
