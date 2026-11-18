@@ -1,10 +1,12 @@
-"""Request context middleware (pure ASGI).
+"""Request context and request size middleware (pure ASGI).
 
 Responsibilities:
 - Assign a request id (reusing a safe incoming ``X-Request-ID`` header) and echo it back.
 - Emit one structured access-log line per request: method, path, status, duration.
   Query strings, headers and bodies are intentionally not logged.
 - Convert unhandled exceptions into a generic JSON 500 response and log the traceback.
+- ``BodySizeLimitMiddleware``: refuse oversized request bodies (HTTP 413) before they are
+  buffered, using both the declared Content-Length and the bytes actually received.
 """
 
 import logging
@@ -15,7 +17,12 @@ import uuid
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.core.errors import internal_error_response
+from app.core.errors import (
+    RequestTooLargeError,
+    error_response,
+    internal_error_response,
+    request_too_large_response,
+)
 from app.core.request_context import request_id_ctx
 
 logger = logging.getLogger("app.request")
@@ -77,3 +84,48 @@ class RequestContextMiddleware:
                 },
             )
             request_id_ctx.reset(token)
+
+
+class BodySizeLimitMiddleware:
+    """Rejects request bodies larger than ``max_bytes`` with HTTP 413 ``request_too_large``.
+
+    Paths starting with one of ``exempt_prefixes`` (photo uploads, which enforce their own
+    limit while streaming) are passed through unchanged. Chunked bodies without a
+    Content-Length are counted while they are read.
+    """
+
+    def __init__(self, app: ASGIApp, *, max_bytes: int, exempt_prefixes: tuple[str, ...]) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+        self.exempt_prefixes = exempt_prefixes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope.get("path", "").startswith(self.exempt_prefixes):
+            await self.app(scope, receive, send)
+            return
+        declared = Headers(scope=scope).get("content-length")
+        if declared is not None:
+            if not declared.isdigit():
+                response = error_response(
+                    400, code="invalid_content_length", message="Invalid Content-Length header."
+                )
+                await response(scope, receive, send)
+                return
+            if int(declared) > self.max_bytes:
+                await request_too_large_response()(scope, receive, send)
+                return
+
+        received = 0
+
+        async def limited_receive() -> Message:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > self.max_bytes:
+                    # Raised inside the route's body read; its exception handler turns it
+                    # into the standard 413 envelope.
+                    raise RequestTooLargeError()
+            return message
+
+        await self.app(scope, limited_receive, send)

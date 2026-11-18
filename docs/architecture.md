@@ -1,6 +1,6 @@
 # Mimari Notları
 
-Bu belge, Kilometre Taşı 6 itibarıyla **mevcut** backend altyapısını açıklar. Veritabanı şeması için:
+Bu belge, Kilometre Taşı 9 itibarıyla **mevcut** backend altyapısını açıklar. Veritabanı şeması için:
 [database-schema.md](database-schema.md) · API için: [api.md](api.md).
 
 ## Genel Yaklaşım
@@ -23,7 +23,11 @@ CORSMiddleware            (yalnızca CORS_ORIGINS tanımlıysa)
 RequestContextMiddleware  istek kimliği, erişim logu, yakalanmamış istisna → JSON 500
   │
   ▼
-Exception handlers        HTTPException / doğrulama hataları → ortak hata zarfı
+BodySizeLimitMiddleware   JSON gövde sınırı (REQUEST_MAX_BODY_KB) → 413; /recognition/ hariç
+  │
+  ▼
+Exception handlers        HTTPException / doğrulama hataları → ortak hata zarfı;
+                          SQLAlchemy OperationalError → 503 database_unavailable
   │
   ▼
 api/v1 routes  ──▶  services (MedicationCatalog)  ──▶  repository  ──▶  db (Session)  ──▶  PostgreSQL
@@ -95,6 +99,30 @@ olarak kapatılması).
   `SELECT … FOR UPDATE` ile kilitlenir.
 - Tüm gözden geçirme ve yayın işlemleri `document_audit_events` tablosuna yazılır.
 
+### Kaynağa Dayalı Asistan (Erişim → Kanıt → Yanıt)
+
+- `app/services/assistant/`: `questions` → `safety` → `documents` (seçili ürünün yalnızca current
+  + doğrulanmış belgeleri; `is_publicly_visible` ile çift kontrol) → `passages` (ofsetli dilimler)
+  → `topics` → `retrieval` (`Retriever`; uygulanan: BM25 + Türkçe önek kökleri) → `evidence`
+  (yeterlilik, çelişki) → `generation` (`AnswerGenerator`: çıkarımsal varsayılan, LLM isteğe
+  bağlı) → `citations` (korpusa karşı doğrulama) → `service` (zaman bütçesi, içerik içermeyen log).
+- `POST /api/v1/assistant/ask` salt okunur oturumla çalışır; `AssistantRuntime`
+  (`app.state.assistant`) yapılandırmadan üreticiyi seçer (anahtar yoksa daima çıkarımsal).
+  Sorular ve yanıtlar saklanmaz. Ayrıntılar: [medication-rag.md](medication-rag.md).
+
+### Fotoğrafla Tanıma (OCR → Aday Eşleştirme)
+
+- `app/services/recognition/`: `images` (bellekte doğrulama ve ön işleme, sıkıştırma bombası
+  koruması) → `ocr` (`OcrProvider`; uygulanan: stdin/stdout ile yerel Tesseract, geçici dosya yok)
+  → `text` (katalogun `normalize_name`'i, tam kelime eşleşmesi, güç sınırları) →
+  `MedicationRepository.find_products_by_names` (aday getirme) → `ranking` (kanıt seviyesi,
+  deterministik sıralama, sınıflandırma) → `service` (orkestrasyon).
+- `POST /api/v1/recognition/image` (`app/api/v1/routes/recognition.py`) ham gövdeyi boyut
+  sınırıyla okur ve işi thread havuzunda yürütür; `RecognitionRuntime` (`app.state.recognition`)
+  süreç başına eşzamanlı OCR sayısını sınırlar. Salt okunur oturum kullanılır; hazırlama
+  (`catalog_import_*`) verisi okunmaz. Görüntü ve OCR metni saklanmaz ve loglanmaz.
+- Ayrıntılar: [photo-recognition.md](photo-recognition.md).
+
 ### Katalog Verisi Aktarımı (Hazırlama → Onay → Yayın)
 
 - `app/services/catalog_import/`: `manifest` (köken bilgisi, yayın engelleri) → `parsing`
@@ -113,6 +141,14 @@ olarak kapatılması).
   alanlar public API şemalarında yoktur.
 - Belge hattı (`ingestion`) değişmeden kullanılır; katalog aktarımı belge doğrulama ve yayın
   kurallarını atlamaz. Ayrıntılar: [medication-data-onboarding.md](medication-data-onboarding.md).
+
+### Entegrasyon Testleri ve Pilot Hazırlığı
+
+- `tests/integration/test_pilot_e2e.py` tüm zinciri (katalog → belge → arama/GTIN → OCR →
+  asistan → kaynak doğrulama) geçici bir veritabanında, gerçek CLI ve API yollarıyla çalıştırır;
+  zincir oluşturucu `tests/fixtures/pilot_e2e/pipeline.py`, cihaz testi veritabanı aracı
+  `tests/tools/device_test_db.py` tarafından da kullanılır.
+- Ayrıntılar ve açık engeller: [pilot-readiness.md](pilot-readiness.md).
 
 ### Sağlık Kontrolleri
 

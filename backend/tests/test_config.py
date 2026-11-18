@@ -145,3 +145,18 @@ class TestProductionSettings:
     ) -> None:
         monkeypatch.setenv("POSTGRES_PASSWORD", "change_me")
         assert Settings(_env_file=None).app_env is Environment.DEVELOPMENT
+
+    def test_placeholder_password_in_database_url_rejected(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("APP_ENV", "production")
+        monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://medilens:change_me@db:5432/x")
+        with pytest.raises(ValidationError, match="placeholder password in DATABASE_URL"):
+            Settings(_env_file=None)
+
+    def test_fictional_publication_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("APP_ENV", "production")
+        monkeypatch.setenv("POSTGRES_PASSWORD", "a-strong-generated-password")
+        monkeypatch.setenv("CATALOG_ALLOW_FICTIONAL_PUBLICATION", "true")
+        with pytest.raises(ValidationError, match="FICTIONAL_PUBLICATION"):
+            Settings(_env_file=None)

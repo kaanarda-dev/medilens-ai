@@ -3,7 +3,7 @@
  * the network explicitly (every request must match a handler).
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { renderRouter } from 'expo-router/testing-library';
+import { getMockContext, renderRouter } from 'expo-router/testing-library';
 import type { ReactNode } from 'react';
 
 import { CatalogContext, apiCatalog } from '@/data/catalog';
@@ -48,13 +48,29 @@ export function notFound(message = 'Not found.') {
   return { status: 404, body: { error: { code: 'not_found', message, request_id: 'test' } } };
 }
 
+const APP_DIR = './src/app';
+
+/**
+ * Loads (and Babel-transforms) every route module while the test file is being evaluated.
+ *
+ * `renderRouter` otherwise requires the whole route tree lazily during the first render, so the
+ * one-off module cost (over 30 s per worker with a cold transform cache) was charged to the first
+ * test of each screen suite and made exactly that test time out. Preloading moves this cost out
+ * of the per-test budget without raising any timeout; the module registry is shared with
+ * `renderRouter`, which then finds every route already loaded.
+ */
+export function preloadAppRoutes() {
+  const context = getMockContext(APP_DIR) as unknown as ((key: string) => unknown) & { keys(): string[] };
+  for (const key of context.keys()) context(key);
+}
+
 /** Renders the real app at `url`; the demo catalogue responds without artificial delay. */
 export function renderApp(url: string) {
   const sources = { api: apiCatalog, demo: createDemoCatalog({ delayMs: 0 }) };
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <CatalogContext.Provider value={sources}>{children}</CatalogContext.Provider>
   );
-  return renderRouter('./src/app', { initialUrl: url, wrapper: Wrapper });
+  return renderRouter(APP_DIR, { initialUrl: url, wrapper: Wrapper });
 }
 
 export const PRODUCT_ID = '11111111-1111-4111-8111-111111111111';

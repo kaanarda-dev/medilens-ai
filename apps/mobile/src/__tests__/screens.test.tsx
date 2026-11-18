@@ -13,12 +13,16 @@ import {
   apiProduct,
   mockApi,
   notFound,
+  preloadAppRoutes,
   renderApp,
   seedSettings,
   storedSettings,
 } from './helpers';
 
 const WAIT = { timeout: 3000 };
+
+// Route modules load during file evaluation, not inside the first test's timeout.
+preloadAppRoutes();
 
 function emptySearch() {
   return { body: { items: [], total: 0, limit: 20, offset: 0 } };
@@ -317,7 +321,7 @@ describe('recognition demo', () => {
   it('shows reasons and next actions when not recognised', async () => {
     await seedSettings();
     await renderApp('/scan/result?status=notFound');
-    expect(await screen.findByText('İlaç tanınamadı', {}, WAIT)).toBeTruthy();
+    expect(await screen.findByText('İlaç güvenilir şekilde tanınamadı.', {}, WAIT)).toBeTruthy();
     expect(screen.getByText('Ürün henüz veri tabanımızda olmayabilir')).toBeTruthy();
     expect(screen.getByTestId('rescan')).toBeTruthy();
   });
@@ -377,7 +381,7 @@ describe('assistant (demo)', () => {
   });
 
   it('refuses dosing questions and shows the empty-state suggestions', async () => {
-    await seedSettings();
+    await seedSettings({ dataMode: 'demo' });
     await renderApp('/assistant');
     expect(await screen.findByText('Önerilen sorular', {}, WAIT)).toBeTruthy();
     await fireEvent.press(screen.getByText('Günde kaç tane almalıyım?'));
@@ -385,7 +389,7 @@ describe('assistant (demo)', () => {
   });
 
   it('shows the error state and retries', async () => {
-    await seedSettings();
+    await seedSettings({ dataMode: 'demo' });
     await renderApp('/assistant');
     await fireEvent.press(await screen.findByTestId('assistant-demo-error', {}, WAIT));
     await fireEvent.press(screen.getByText('Nasıl saklanmalı?'));

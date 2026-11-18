@@ -20,6 +20,8 @@ OpenAPI şeması: `/api/v1/openapi.json`
 | GET | `/api/v1/products/by-gtin/{gtin}` | GTIN (barkod numarası) ile ürün arama |
 | GET | `/api/v1/products/{product_id}/documents` | Ürünün herkese açık resmî belge sürümleri (meta veri) |
 | GET | `/api/v1/documents/{document_id}/sections` | Herkese açık bir belgenin bölümleri |
+| POST | `/api/v1/recognition/image` | Fotoğrafla tanıma: ham JPEG/PNG gövde → OCR gözlemleri + katalog adayları (ayrıntılar: [photo-recognition.md](photo-recognition.md)) |
+| POST | `/api/v1/assistant/ask` | Kaynağa dayalı asistan: `{product_id, question}` → seçili ürünün current/doğrulanmış belgelerinden alıntılar + kaynaklar; ret, yetersiz kanıt ve çelişki durumları (ayrıntılar: [medication-rag.md](medication-rag.md)) |
 
 Kimlikler (`medication_id`, `product_id`, `document_id`) UUID'dir; geçersiz bir UUID `422`
 döndürür.
@@ -272,7 +274,10 @@ içerir:
 | 404 | `not_found` | Kayıt yok veya herkese açık değil (`Medication not found.`, `Product not found.`, `Document not found.`) |
 | 405 | `method_not_allowed` | `GET` dışındaki yöntemler |
 | 422 | `validation_error` | Geçersiz UUID, `limit`/`offset` aralık dışı, `query` çok uzun, hatalı GTIN, geçersiz `document_type` |
+| 413 | `request_too_large` | JSON istek gövdesi `REQUEST_MAX_BODY_KB` sınırını aşıyor (fotoğraf yüklemesinin kendi sınırı vardır: `image_too_large`) |
+| 400 | `invalid_content_length` | Geçersiz `Content-Length` başlığı |
 | 500 | `internal_error` | Beklenmeyen hata (ayrıntı istemciye gösterilmez) |
+| 503 | `database_unavailable` | Veritabanına ulaşılamıyor veya sorgu iptal edildi; `Retry-After: 5` başlığı döner, sürücü mesajı gösterilmez |
 
 Doğrulama hatası örneği (gönderilen değer yanıta yansıtılmaz):
 

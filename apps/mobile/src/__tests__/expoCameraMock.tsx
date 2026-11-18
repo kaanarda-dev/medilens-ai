@@ -3,8 +3,11 @@
  * responses and simulated barcode callbacks. This proves app logic only — never that real
  * hardware decodes codes.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useImperativeHandle, useState } from 'react';
+import type { Ref } from 'react';
 import { View } from 'react-native';
+
+type Picture = { uri: string; width: number; height: number };
 
 type Permission = { granted: boolean; canAskAgain: boolean; status: 'granted' | 'denied' | 'undetermined'; expires: 'never' };
 type CameraProps = {
@@ -14,6 +17,7 @@ type CameraProps = {
   enableTorch?: boolean;
   barcodeScannerSettings?: { barcodeTypes: string[] };
   testID?: string;
+  ref?: Ref<{ takePictureAsync: (options?: object) => Promise<Picture> }>;
 };
 
 const listeners = new Set<() => void>();
@@ -27,6 +31,10 @@ export const cameraMock = {
   mountError: null as string | null,
   mounted: 0,
   props: null as CameraProps | null,
+  /** Result of the next takePictureAsync() call (a cache file, like the native camera). */
+  nextPicture: { uri: 'file:///cache/Camera/photo-1.jpg', width: 3024, height: 4032 } as Picture,
+  pictureError: null as Error | null,
+  pictureOptions: [] as object[],
 
   reset() {
     this.permission = { granted: true, canAskAgain: true, status: 'granted', expires: 'never' };
@@ -35,6 +43,9 @@ export const cameraMock = {
     this.mountError = null;
     this.mounted = 0;
     this.props = null;
+    this.nextPicture = { uri: 'file:///cache/Camera/photo-1.jpg', width: 3024, height: 4032 };
+    this.pictureError = null;
+    this.pictureOptions = [];
   },
   setPermission(status: 'granted' | 'denied' | 'undetermined', canAskAgain = true) {
     this.permission = { granted: status === 'granted', canAskAgain, status, expires: 'never' };
@@ -65,7 +76,14 @@ export function useCameraPermissions() {
   return [cameraMock.permission, request, get] as const;
 }
 
-export function CameraView(props: CameraProps) {
+export function CameraView({ ref, ...props }: CameraProps) {
+  useImperativeHandle(ref, () => ({
+    takePictureAsync: async (options?: object) => {
+      cameraMock.pictureOptions.push(options ?? {});
+      if (cameraMock.pictureError) throw cameraMock.pictureError;
+      return cameraMock.nextPicture;
+    },
+  }));
   // Latest committed props (runs after unmount cleanups of a previous instance).
   useEffect(() => {
     cameraMock.props = props;

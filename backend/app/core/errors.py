@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.request_context import get_request_id
@@ -90,7 +91,45 @@ async def validation_exception_handler(_: Request, exc: Exception) -> JSONRespon
     )
 
 
+REQUEST_TOO_LARGE_MESSAGE = "The request body is too large."
+
+
+class RequestTooLargeError(StarletteHTTPException):
+    """Raised while a request body is read once it exceeds the configured limit."""
+
+    def __init__(self) -> None:
+        super().__init__(413, detail=REQUEST_TOO_LARGE_MESSAGE)
+
+
+def request_too_large_response() -> JSONResponse:
+    return error_response(413, code="request_too_large", message=REQUEST_TOO_LARGE_MESSAGE)
+
+
+async def request_too_large_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RequestTooLargeError)
+    return request_too_large_response()
+
+
+async def database_unavailable_handler(_: Request, exc: Exception) -> JSONResponse:
+    """Connection failures / cancelled statements: 503 instead of a generic 500.
+
+    The driver message (host, user, SQL) is neither returned nor logged; only its class name is.
+    """
+    assert isinstance(exc, OperationalError)
+    logger.warning(
+        "Database unavailable", extra={"error_type": type(getattr(exc, "orig", exc)).__name__}
+    )
+    return error_response(
+        503,
+        code="database_unavailable",
+        message="The service is temporarily unavailable. Please try again later.",
+        headers={"Retry-After": "5"},
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
+    app.add_exception_handler(OperationalError, database_unavailable_handler)
+    app.add_exception_handler(RequestTooLargeError, request_too_large_handler)
     # Unhandled exceptions are converted to 500 responses by RequestContextMiddleware.

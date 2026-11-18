@@ -83,12 +83,44 @@ class Settings(BaseSettings):
     # (isolated test / demo databases). Keep it false for development and production data.
     catalog_allow_fictional_publication: bool = False
 
+    # --- Request protection ---------------------------------------------------------------
+    # Maximum body size of JSON requests (photo uploads have their own, larger limit).
+    request_max_body_kb: int = Field(default=64, ge=1, le=1024)
+
+    # --- Photo recognition (self-hosted OCR; images are never stored) -------------------
+    recognition_max_upload_mb: int = Field(default=8, ge=1, le=25)
+    # Decompression-bomb guard: images with more pixels are refused before decoding.
+    recognition_max_pixels: int = Field(default=40_000_000, ge=1_000_000, le=100_000_000)
+    # Larger images are downscaled to this longest side before OCR.
+    recognition_max_side: int = Field(default=2400, ge=800, le=6000)
+    recognition_min_side: int = Field(default=64, ge=16, le=1000)
+    # Total OCR time budget per request (all rotation attempts together).
+    recognition_ocr_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+    # Concurrent OCR processes per API process; further requests get HTTP 503.
+    recognition_max_concurrency: int = Field(default=2, ge=1, le=16)
+    tesseract_cmd: str = "tesseract"
+
+    # --- Source-grounded assistant -------------------------------------------------------
+    # "extractive" (default): verbatim official passages + citations, no external calls.
+    # "llm": only effective with an explicit provider AND API key; otherwise extractive.
+    assistant_generation_mode: Literal["extractive", "llm"] = "extractive"
+    assistant_llm_provider: Literal["anthropic"] | None = None
+    assistant_llm_model: str = "claude-opus-5-5"
+    assistant_llm_api_key: SecretStr | None = None
+    assistant_llm_timeout_seconds: float = Field(default=12.0, gt=0, le=120)
+    assistant_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+    recognition_ocr_languages: str = Field(
+        default="tur+eng", pattern=r"^[a-z_]{3,8}(\+[a-z_]{3,8})*$"
+    )
+
     @field_validator(
         "database_url",
         "postgres_password",
         "api_docs_enabled",
         "ingestion_import_root",
         "catalog_import_root",
+        "assistant_llm_provider",
+        "assistant_llm_api_key",
         mode="before",
     )
     @classmethod
@@ -124,6 +156,12 @@ class Settings(BaseSettings):
                 in INSECURE_PLACEHOLDER_PASSWORDS
             ):
                 raise ValueError("A placeholder POSTGRES_PASSWORD is not allowed in production.")
+            if self.database_url is not None:
+                url_password = make_url(self.database_url.get_secret_value()).password
+                if url_password and url_password.lower() in INSECURE_PLACEHOLDER_PASSWORDS:
+                    raise ValueError("A placeholder password in DATABASE_URL is not allowed.")
+            if self.catalog_allow_fictional_publication:
+                raise ValueError("CATALOG_ALLOW_FICTIONAL_PUBLICATION must be false in production.")
         return self
 
     @property

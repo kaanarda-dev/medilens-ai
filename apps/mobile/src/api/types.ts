@@ -102,3 +102,119 @@ export interface DocumentSectionsResponse {
   status: DocumentStatus;
   items: DocumentSectionItem[];
 }
+
+// --- Photo recognition (POST /recognition/image; backend/app/schemas/recognition.py) ------
+
+export type RecognitionStatus = 'matched' | 'needs_confirmation' | 'not_recognized';
+export type RecognitionReason = 'blank_image' | 'no_text' | 'no_catalog_match';
+export type MatchLevel = 'exact' | 'partial' | 'weak';
+
+export interface OcrBoundingBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface OcrWord {
+  text: string;
+  /** Exactly as supplied by the OCR engine (Tesseract 0–100); not a probability. */
+  confidence: number | null;
+  bbox: OcrBoundingBox | null;
+  used_as_evidence: boolean;
+}
+
+export interface OcrLine {
+  text: string;
+  bbox: OcrBoundingBox | null;
+  words: OcrWord[];
+}
+
+export interface OcrObservations {
+  provider: string;
+  provider_version: string | null;
+  languages: string;
+  status: 'text_found' | 'no_text' | 'skipped';
+  skipped_reason: string | null;
+  rotation_degrees: number;
+  duration_ms: number;
+  lines: OcrLine[];
+}
+
+export interface MatchEvidence {
+  brand: boolean;
+  strength: boolean;
+  pharmaceutical_form: boolean;
+  active_ingredients: string[];
+  all_active_ingredients: boolean;
+  manufacturer: boolean;
+}
+
+export interface RecognitionCandidate {
+  product_id: string;
+  medication_id: string;
+  brand_name: string;
+  manufacturer: string | null;
+  strength: string;
+  pharmaceutical_form: string;
+  package_description: string | null;
+  status: ProductStatus;
+  active_ingredients: string[];
+  match_level: MatchLevel;
+  evidence: MatchEvidence;
+}
+
+export interface RecognitionResponse {
+  status: RecognitionStatus;
+  reason: RecognitionReason | null;
+  candidates: RecognitionCandidate[];
+  candidates_truncated: boolean;
+  observed: { strengths: string[] };
+  ocr: OcrObservations;
+  image: {
+    source_format: 'JPEG' | 'PNG';
+    original_width: number;
+    original_height: number;
+    width: number;
+    height: number;
+  };
+  processing_ms: number;
+  disclaimer: string;
+}
+
+// --- Source-grounded assistant (POST /assistant/ask; backend/app/schemas/assistant.py) ------
+
+export type AssistantStatus = 'answered' | 'insufficient_evidence' | 'no_documents' | 'refused';
+export type AssistantEvidenceStatus = 'sufficient' | 'insufficient' | 'conflicting' | 'none' | 'not_evaluated';
+
+export interface AssistantCitation {
+  id: string;
+  document_id: string;
+  document_type: DocumentType;
+  document_title: string;
+  document_version: string | null;
+  publication_date: string | null;
+  section_id: string;
+  section_key: string;
+  section_heading: string;
+  page_number: number | null;
+  passage_index: number;
+  char_start: number;
+  char_end: number;
+}
+
+export interface AssistantAnswer {
+  status: AssistantStatus;
+  evidence_status: AssistantEvidenceStatus;
+  /** extractive: verbatim document passages (no generative AI); llm: cited generated statements. */
+  mode: 'extractive' | 'llm';
+  message: string;
+  excerpts: { citation_id: string; text: string }[];
+  statements: { text: string; citation_ids: string[] }[];
+  citations: AssistantCitation[];
+  safety: { status: 'allowed' | 'refused' | 'emergency'; category: string | null };
+  product: { id: string; brand_name: string; strength: string; pharmaceutical_form: string };
+  notices: string[];
+  processing_ms: number;
+  disclaimer: string;
+}

@@ -12,9 +12,12 @@ import { DEMO_GTIN, DEMO_IDS } from '@/data/demo/demoData';
 import { GS } from '@/features/barcode/gs1';
 
 import { cameraMock } from './expoCameraMock';
-import { PRODUCT_ID, apiProduct, mockApi, notFound, renderApp, seedSettings } from './helpers';
+import { PRODUCT_ID, apiProduct, mockApi, notFound, preloadAppRoutes, renderApp, seedSettings } from './helpers';
 
 const WAIT = { timeout: 3000 };
+
+// Route modules load during file evaluation, not inside the first test's timeout.
+preloadAppRoutes();
 const GTIN = '02000000000015';
 const SERIAL = 'SYNTH0001';
 const BATCH = 'LOT-A1';
