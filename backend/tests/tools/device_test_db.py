@@ -109,6 +109,8 @@ def main(argv: list[str] | None = None) -> int:
     _prepare_database(args.database_url, recreate=args.recreate)
     config = Config(str(BACKEND_DIR / "alembic.ini"))
     config.attributes["database_url"] = args.database_url
+    # alembic.ini logging would disable the application's loggers in this process.
+    config.attributes["configure_logger"] = False
     command.upgrade(config, "head")
 
     settings = make_settings(
