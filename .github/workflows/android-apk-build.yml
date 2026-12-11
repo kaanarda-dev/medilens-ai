@@ -1,0 +1,182 @@
+name: Android APK build
+
+# Builds an installable *development client* APK (debug build, public debug key).
+# The JavaScript bundle is NOT packaged in it: the app loads its code from a Metro server
+# (see docs/android-device-testing.md). No EAS, no Google Play, no secrets.
+
+on:
+  # Available in the Actions tab once this file is on the default branch.
+  workflow_dispatch:
+  # Only changes that can affect the native build, not every mobile source change.
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/android-apk-build.yml
+      - apps/mobile/app.json
+      - apps/mobile/package.json
+      - apps/mobile/package-lock.json
+      - apps/mobile/assets/**
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Development client APK (debug, arm64-v8a)
+    # Trusted branches only: pull requests from forks are never built.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/mobile
+    env:
+      EXPO_NO_TELEMETRY: "1"
+      # 64-bit ARM phones (incl. the Redmi Note 13 Pro). One ABI keeps the artifact small.
+      APK_ABI: arm64-v8a
+      EXPECTED_PACKAGE: com.kaanardadev.medilens
+      # On a pull request, build the branch commit itself rather than the merge preview.
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      # Android Gradle Plugin 9 needs JDK 17+; React Native pins its Gradle toolchain to 17.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Android SDK packages
+        # Versions come from the installed React Native release, so they cannot drift from it.
+        run: |
+          catalog=node_modules/react-native/gradle/libs.versions.toml
+          version() { sed -nE "s/^$1 = \"([^\"]+)\".*/\1/p" "$catalog"; }
+          compile_sdk=$(version compileSdk)
+          build_tools=$(version buildTools)
+          ndk=$(version ndkVersion)
+          test -n "$compile_sdk" && test -n "$build_tools" && test -n "$ndk"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" --install "build-tools;$build_tools" "ndk;$ndk" > /dev/null
+          # Platform packages are named android-37.0 since API 37, android-36 before.
+          "$sdkmanager" --install "platforms;android-$compile_sdk.0" > /dev/null ||
+            "$sdkmanager" --install "platforms;android-$compile_sdk" > /dev/null
+          echo "BUILD_TOOLS_DIR=$ANDROID_HOME/build-tools/$build_tools" >> "$GITHUB_ENV"
+          echo "compileSdk $compile_sdk, build-tools $build_tools, NDK $ndk"
+
+      - name: Expo prebuild (Android)
+        env:
+          CI: "1"
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Gradle assembleDebug
+        working-directory: apps/mobile/android
+        run: >-
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          "-PreactNativeArchitectures=$APK_ABI"
+          "-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g"
+
+      - name: Verify APK
+        id: verify
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          built=android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$built" || fail "No APK was produced at $built"
+          name="medilens-dev-client-$APK_ABI-${SOURCE_SHA:0:7}"
+          mkdir -p apk-output
+          apk="apk-output/$name.apk"
+          cp "$built" "$apk"
+
+          "$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$apk"
+          "$BUILD_TOOLS_DIR/aapt2" dump badging "$apk" > badging.txt
+          "$BUILD_TOOLS_DIR/aapt2" dump xmltree --file AndroidManifest.xml "$apk" > manifest.txt
+          unzip -l "$apk" > contents.txt
+          grep -E "^(package|minSdkVersion|targetSdkVersion|native-code|uses-permission)" badging.txt
+
+          grep -q "^package: name='$EXPECTED_PACKAGE' " badging.txt || fail "Unexpected package ID"
+          grep -q "^native-code: '$APK_ABI'$" badging.txt || fail "Unexpected ABI list"
+
+          # Exact permission set: a new permission must be reviewed and added here on purpose.
+          # ACCESS_LOCAL_NETWORK (React Native) and CHANGE_WIFI_MULTICAST_STATE (expo-dev-launcher)
+          # come from debug-only manifests and are used to find and reach Metro.
+          sort > expected.txt <<LIST
+          $EXPECTED_PACKAGE.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+          android.permission.ACCESS_LOCAL_NETWORK
+          android.permission.ACCESS_NETWORK_STATE
+          android.permission.CAMERA
+          android.permission.CHANGE_WIFI_MULTICAST_STATE
+          android.permission.INTERNET
+          android.permission.READ_EXTERNAL_STORAGE
+          android.permission.SYSTEM_ALERT_WINDOW
+          android.permission.VIBRATE
+          android.permission.WRITE_EXTERNAL_STORAGE
+          LIST
+          sed -nE "s/^uses-permission[^:]*: name='([^']+)'.*/\1/p" badging.txt | sort -u > actual.txt
+          diff -u expected.txt actual.txt || fail "Permissions differ from the expected set"
+
+          # Plain HTTP is allowed in debug builds only; the main manifest must not enable it.
+          grep -q "usesCleartextTraffic.*=true" manifest.txt || fail "Debug build cannot reach Metro over HTTP"
+          ! grep -rq "usesCleartextTraffic" android/app/src/main || fail "Cleartext HTTP leaked into the main manifest"
+
+          # Guards the claim that this is a Metro-dependent development client.
+          ! grep -q "assets/index.android.bundle" contents.txt || fail "Unexpected embedded JavaScript bundle"
+
+          {
+            echo "name=$name"
+            echo "path=apps/mobile/$apk"
+            echo "size=$(du -h "$apk" | cut -f1)"
+            echo "sha256=$(sha256sum "$apk" | cut -d' ' -f1)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.verify.outputs.name }}
+          path: ${{ steps.verify.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Report
+        env:
+          NAME: ${{ steps.verify.outputs.name }}
+          SIZE: ${{ steps.verify.outputs.size }}
+          SHA256: ${{ steps.verify.outputs.sha256 }}
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          tee -a "$GITHUB_STEP_SUMMARY" <<SUMMARY
+          ### Development client APK
+
+          | | |
+          |---|---|
+          | Artifact | [$NAME]($ARTIFACT_URL) |
+          | APK size | $SIZE |
+          | APK SHA-256 | \`$SHA256\` |
+          | Commit | \`$SOURCE_SHA\` |
+          | Workflow run | $RUN_URL |
+
+          **Not a standalone app:** it needs a running Metro server (\`npx expo start --dev-client\`).
+          SUMMARY

@@ -12,7 +12,7 @@ photo recognition and assistant citations. Safeguards:
 
 - the database name must end with ``_device_test``, so the development database is refused;
 - an existing database is reused only if its catalogue is empty; ``--recreate`` drops and
-  rebuilds a previous device-test database;
+  rebuilds a previous device-test database; ``--drop`` removes it after testing (cleanup);
 - fictional publication is enabled for this process only, never in a configuration file.
 
 The data is fictional and must never be copied into a real catalogue.
@@ -26,7 +26,7 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import Engine, create_engine, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
@@ -50,14 +50,36 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 REQUIRED_SUFFIX = "_device_test"
 
 
-def _prepare_database(url: str, *, recreate: bool) -> None:
-    target = make_url(url)
-    name = target.database or ""
+def _device_database_name(url: str) -> str:
+    name = make_url(url).database or ""
     if not name.endswith(REQUIRED_SUFFIX) or not name.replace("_", "").isalnum():
         raise SystemExit(f"Refusing: the database name must end with '{REQUIRED_SUFFIX}'.")
-    admin = create_engine(
-        target.set(database="postgres"), isolation_level="AUTOCOMMIT", poolclass=NullPool
+    return name
+
+
+def _admin_engine(url: str) -> Engine:
+    return create_engine(
+        make_url(url).set(database="postgres"), isolation_level="AUTOCOMMIT", poolclass=NullPool
     )
+
+
+def _drop_database(url: str) -> bool:
+    """Drop the device-test database; returns False when it did not exist."""
+    name = _device_database_name(url)
+    admin = _admin_engine(url)
+    with admin.connect() as connection:
+        exists = connection.scalar(
+            text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": name}
+        )
+        if exists:
+            connection.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
+    admin.dispose()
+    return bool(exists)
+
+
+def _prepare_database(url: str, *, recreate: bool) -> None:
+    name = _device_database_name(url)
+    admin = _admin_engine(url)
     with admin.connect() as connection:
         exists = connection.scalar(
             text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": name}
@@ -73,12 +95,22 @@ def _prepare_database(url: str, *, recreate: bool) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--database-url", required=True, help="…/<name>_device_test")
-    parser.add_argument("--recreate", action="store_true", help="Drop and rebuild it first.")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--recreate", action="store_true", help="Drop and rebuild it first.")
+    action.add_argument("--drop", action="store_true", help="Only drop it (cleanup).")
     args = parser.parse_args(argv)
+
+    if args.drop:
+        dropped = _drop_database(args.database_url)
+        database = make_url(args.database_url).database
+        print(f"Dropped '{database}'." if dropped else f"'{database}' did not exist.")
+        return 0
 
     _prepare_database(args.database_url, recreate=args.recreate)
     config = Config(str(BACKEND_DIR / "alembic.ini"))
     config.attributes["database_url"] = args.database_url
+    # alembic.ini logging would disable the application's loggers in this process.
+    config.attributes["configure_logger"] = False
     command.upgrade(config, "head")
 
     settings = make_settings(

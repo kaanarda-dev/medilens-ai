@@ -51,3 +51,6 @@ desktop.ini
 *.sql.gz
 *.dump
 uploads/
+
+# --- EAS upload inspection output (eas build:inspect) --------------------------
+.eas-archive-check/
