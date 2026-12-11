@@ -119,8 +119,11 @@ jobs:
           grep -q "^native-code: '$APK_ABI'$" badging.txt || fail "Unexpected ABI list"
 
           # Exact permission set: a new permission must be reviewed and added here on purpose.
+          # ACCESS_LOCAL_NETWORK (React Native) and CHANGE_WIFI_MULTICAST_STATE (expo-dev-launcher)
+          # come from debug-only manifests and are used to find and reach Metro.
           sort > expected.txt <<LIST
           $EXPECTED_PACKAGE.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+          android.permission.ACCESS_LOCAL_NETWORK
           android.permission.ACCESS_NETWORK_STATE
           android.permission.CAMERA
           android.permission.CHANGE_WIFI_MULTICAST_STATE
