@@ -179,10 +179,9 @@ bu kilometre taşına bilinçli olarak eklenmedi.
 
 ## 7. Fiziksel Cihaz Doğrulaması
 
-**Yapılmadı.** Bu makinede Android SDK / `adb` yoktur ve bağlı cihaz bulunmamaktadır. EAS
-geliştirme derlemesi yapılandırması (`apps/mobile/eas.json`, `expo-dev-client`) hazırdır; derleme
-Expo hesabıyla giriş ve onay bekler. Web
-ekran görüntüleri cihaz testinin yerine geçmez. Uygulanabilir prosedür ve sonuç kayıt şablonu:
+**Yapılmadı.** Bu makinede Android SDK / `adb` yoktur ve bağlı cihaz bulunmamaktadır. Geliştirme
+istemcisi APK'sını GitHub Actions derler (`.github/workflows/android-apk-build.yml`); APK henüz bir
+telefona kurulmadı. Web ekran görüntüleri cihaz testinin yerine geçmez. Uygulanabilir prosedür ve sonuç kayıt şablonu:
 [android-device-testing.md](android-device-testing.md). Cihazda eşleşen akışları denemek için
 kurgusal verili **ayrı** bir veritabanı şu araçla oluşturulur (adı `_device_test` ile bitmeyen
 veritabanlarını reddeder, boş olmayan kataloğu ezmez):

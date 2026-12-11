@@ -10,8 +10,8 @@ Bu dört aşama birbirinden ayrıdır; biri diğerinin yerine geçmez.
 
 | Aşama | Anlamı | Durum |
 |-------|--------|-------|
-| 1. Yapılandırma hazır | `eas.json`, `expo-dev-client`, Android paket kimliği, `.easignore`, LAN/USB kurulum yönergeleri, cihaz test veritabanı aracı | ✅ Hazırlandı (`test/android-device-validation`) |
-| 2. Bulut derlemesi tamamlandı | EAS'ta gerçek bir APK çıktısı üretildi | ⏳ Yapılmadı (Expo hesabı girişi ve onay gerekli) |
+| 1. Yapılandırma hazır | GitHub Actions iş akışı, `expo-dev-client`, Android paket kimliği, LAN/USB kurulum yönergeleri, cihaz test veritabanı aracı | ✅ Hazırlandı (`test/android-device-validation`) |
+| 2. APK derlendi | GitHub Actions'ta gerçek bir APK çıktısı üretildi ve doğrulandı | Otomatik: geçerli sonuç, [Android APK build](https://github.com/kaanarda-dev/medilens-ai/actions/workflows/android-apk-build.yml) iş akışının son çalıştırmasıdır |
 | 3. APK cihaza kuruldu | APK telefonda açıldı ve Metro'ya bağlandı | ⏳ Yapılmadı |
 | 4. Donanım testleri geçti | §6 listesi bir cihazda uygulandı ve §7 şablonuyla kaydedildi | ⏳ Yapılmadı |
 
@@ -19,9 +19,9 @@ Bir özellik, §7'deki şablonla kaydedilmeden "cihazda doğrulandı" sayılmaz.
 
 ## 1. Ön Koşullar
 
-- Android 10+ telefon; **Ayarlar → Güvenlik → Bilinmeyen uygulamaları yükle** izni (APK'yı
-  açacak tarayıcı veya dosya yöneticisi için).
-- Bir Expo hesabı (EAS bulut derlemesi için; hesap bu depo tarafından oluşturulmaz).
+- 64 bit ARM (`arm64-v8a`) Android 10+ telefon; hedef cihaz Xiaomi Redmi Note 13 Pro.
+- Depoya erişimi olan bir GitHub hesabı (depo özeldir; APK yalnızca oturum açıkken indirilir).
+- Bilgisayarda Node.js 22 ve `cd apps/mobile && npm ci` (Metro için).
 - Docker Desktop çalışıyor; backend imajı **güncel kodla derlenmiş** (`docker compose build api`).
   Çalışan konteyner kodu imajdan alır: 2026-11-16 tarihli eski bir imajda asistan uç noktası
   yoktu (404) — her kod güncellemesinden sonra yeniden derleyin.
@@ -29,56 +29,93 @@ Bir özellik, §7'deki şablonla kaydedilmeden "cihazda doğrulandı" sayılmaz.
   görüntü kullanılmaz; hiçbir görüntü halka açık bir ağdan gönderilmez.
 - Barkod/ambalaj görüntülerini göstermek için ikinci bir ekran veya yazıcı.
 
-## 2. Geliştirme Derlemesi (EAS, APK)
+## 2. Geliştirme Derlemesi (GitHub Actions, APK)
 
-Depoda hazır olanlar:
+APK'yı [`android-apk-build.yml`](../.github/workflows/android-apk-build.yml) iş akışı GitHub'ın
+Ubuntu makinesinde derler: `npm ci` → `expo prebuild` → Gradle `assembleDebug` → APK denetimi →
+artifact yükleme. EAS, Google Play ve gizli anahtar kullanılmaz.
 
-- [`apps/mobile/eas.json`](../apps/mobile/eas.json): `development` profili →
-  `developmentClient: true`, `distribution: internal`, Android `buildType: apk` (Google Play'e
-  gönderim yok).
-- `expo-dev-client` ~58.0.21 (`npx expo install` ile, SDK 58 uyumlu).
-- `app.json` → `android.package`: **`com.kaanardadev.medilens`** (kalıcı uygulama kimliği; mağaza
-  yayınından önce değiştirilebilir, sonra değiştirilemez).
-- Kamera izni korunur; `RECORD_AUDIO` engelli, `expo-camera` mikrofon izni kapalı.
-- [`.easignore`](../.easignore) (depo kökü): Yükleme yalnızca mobil uygulamayı içerir; `backend/`,
-  `docs/`, `design/`, `.github/`, tüm `.env` dosyaları ve anahtarlar **yüklenmez**. EAS bu dosyayı
-  depodaki tüm `.gitignore` dosyalarının yerine kullanır.
+> **Bu bağımsız (standalone) bir uygulama değildir.** JavaScript APK'ya gömülmez; uygulama kodu
+> bilgisayardaki **Metro** sunucusundan yüklenir. Metro çalışmıyorsa uygulama açılmaz.
 
-Geliştirme derlemesinde JavaScript APK'ya gömülmez; uygulama kodu bilgisayardaki **Metro**
-sunucusundan yüklenir. Bu yüzden `EXPO_PUBLIC_API_BASE_URL` (LAN IP'si dahil) APK'ya yazılmaz,
-`apps/mobile/.env` dosyasından okunur ve derleme yenilenmeden değiştirilebilir.
+Bu yüzden `EXPO_PUBLIC_API_BASE_URL` (LAN IP'si dahil) APK'ya yazılmaz; `apps/mobile/.env`
+dosyasından okunur ve APK yeniden derlenmeden değiştirilebilir. Yalnızca JavaScript değiştiyse yeni
+APK gerekmez; native bağımlılıklar veya `app.json` değiştiyse gerekir.
 
-### Adımlar (Expo hesabınızla, sizin tarafınızdan)
+APK, Expo şablonunun **herkese açık debug anahtarıyla** imzalanır: yalnızca test içindir, dağıtılmaz.
 
-> **Onay noktası:** `eas build`, mobil uygulama kaynak kodunu Expo'nun sunucularına yükler. Önce
-> 3. adımla yüklenecek arşivi inceleyin.
+### 2.1 Derlemeyi başlatma
 
-```bash
+- **Pull request:** `app.json`, `package.json`, `package-lock.json`, `assets/` veya iş akışı dosyası
+  değişen PR'larda otomatik çalışır (fork'lardan gelen PR'lar derlenmez).
+- **Elle:** Actions → *Android APK build* → **Run workflow**. GitHub bu düğmeyi ancak iş akışı
+  dosyası `main` dalına girdikten sonra gösterir.
+
+### 2.2 APK'yı indirme
+
+1. GitHub'da **Actions → Android APK build** → son başarılı çalıştırmayı açın.
+2. Sayfanın altındaki **Artifacts** bölümünden `medilens-dev-client-arm64-v8a-<commit>` dosyasını
+   indirin. GitHub bunu **ZIP** olarak verir ve 14 gün sonra siler (sonrasında yeniden derleyin).
+3. ZIP'i açın; içinde aynı adlı `.apk` vardır. Telefonda indirdiyseniz **Dosya Yöneticisi**'nde ZIP'e
+   dokunup **Çıkart** deyin. Bilgisayarda indirdiyseniz yalnızca `.apk`'yı USB (dosya aktarımı) ile
+   telefonun `Download` klasörüne kopyalayın.
+
+GitHub CLI ile: `gh run download <run-id> --dir medilens-apk` (ZIP'i kendisi açar).
+
+İsteğe bağlı bütünlük denetimi: `Get-FileHash .\<dosya>.apk` sonucu, çalıştırma özetindeki
+**APK SHA-256** değeriyle aynı olmalıdır.
+
+### 2.3 Redmi Note 13 Pro'ya kurma (HyperOS / MIUI)
+
+Menü adları sürüme göre değişebilir; bulamazsanız Ayarlar'da "bilinmeyen uygulamalar" diye arayın.
+
+1. **Dosya Yöneticisi**'nde `.apk`'ya dokunun. "Bu kaynaktan yüklemeye izin verilmiyor" uyarısında
+   **Ayarlar**'a dokunup yalnızca bu uygulama için izin verin. Elle: Ayarlar → Gizlilik koruması →
+   Özel izinler → **Bilinmeyen uygulamaları yükle** → Dosya Yöneticisi → **Bu kaynaktan izin ver**.
+2. Geri dönüp **Yükle**'ye dokunun. Xiaomi güvenlik taraması veya Play Protect uyarısı çıkabilir;
+   paket adının `com.kaanardadev.medilens` olduğunu kontrol edip devam edin.
+3. Kurulumdan sonra aynı menüden izni **kapatın**.
+
+USB ile kurulum (isteğe bağlı): `adb install -r <dosya>.apk`. Xiaomi bunun için Geliştirici
+seçenekleri'nde **USB hata ayıklama**'ya ek olarak **USB ile yükle** ayarını ister.
+
+"Uygulama yüklenmedi" hatasında: farklı anahtarla imzalanmış eski bir MediLens kopyası varsa kaldırın.
+
+### 2.4 Metro'yu ve uygulamayı başlatma
+
+Önce §3'teki bağlantı seçeneklerinden birini ve §4'teki test veritabanını hazırlayın. APK'nın
+derlendiği commit'i kullanın ve paketlerin kilit dosyasıyla aynı olması için `npm ci` çalıştırın.
+
+```powershell
 cd apps/mobile
-npx eas-cli@latest login                       # Expo hesabınızla giriş (tarayıcı/terminal)
-npx eas-cli@latest init                         # Projeyi Expo'da oluşturur; app.json'a
-                                                # extra.eas.projectId (ve owner) ekler → commit edin
-npx eas-cli@latest build:inspect --platform android --profile development \
-  --stage archive --output ../../.eas-archive-check   # Yüklenecek dosyaları yerelde gösterir
-#   → ../../.eas-archive-check içinde backend/, docs/, .env OLMADIĞINI kontrol edin, sonra silin
-npx eas-cli@latest build --platform android --profile development
+npm ci
+npx expo start --dev-client --localhost   # Seçenek A (USB)
+npx expo start --dev-client               # Seçenek B (Wi-Fi)
 ```
 
-İlk derlemede EAS, Android imzalama anahtarı oluşturmayı önerir (anahtar Expo'da saklanır; depoya
-konmaz). Derleme bitince EAS bir **indirme bağlantısı / QR kodu** verir; telefonda açıp APK'yı
-kurun. Ücretsiz planda kuyruk süreleri değişkendir.
+Telefonda **MediLens AI**'ı açın. Geliştirme istemcisi ekranında listelenen sunucuyu seçin; listede
+yoksa adresi elle girin: Seçenek A `http://localhost:8081`, Seçenek B `http://<LAN-IP>:8081`. İlk
+paketleme birkaç dakika sürebilir. `.env` değiştiyse Metro'yu durdurup `--clear` ile başlatın.
 
-**Doğrulanan nihai Android yapılandırması** (`npx expo config --type introspect`, native dosya
-üretmeden): paket `com.kaanardadev.medilens`; izinler `INTERNET`, `CAMERA`, `VIBRATE`,
-`SYSTEM_ALERT_WINDOW` ve Expo şablonundan gelen `READ/WRITE_EXTERNAL_STORAGE` (yalnızca SDK ≤ 32);
-`RECORD_AUDIO` **kaldırılır** (`tools:node="remove"`); ana manifestte `usesCleartextTraffic`
-yoktur. Gerçek APK'nın manifesti ilk EAS derlemesinden sonra ayrıca kontrol edilmelidir.
+### 2.5 Doğrulanan APK yapılandırması
 
-**Yerel derleme alternatifi:** `npx expo run:android` (Android Studio SDK + JDK 17 gerekir).
-Bu makinede `expo prebuild`, Türkçe karakter içeren `…\Masaüstü\…` yolunda şablon çıkarırken
-başarısız oldu; ASCII yoldaki bir kopyada ise yapılandırma eklentileri aşamasında 40 dakikadan
-uzun süre ilerlemedi ve durduruldu. Yerel derleme için depoyu ASCII bir yola (ör.
-`C:\dev\MediLens`) klonlayın; EAS bulut derlemesi bu sorundan etkilenmez.
+İş akışı, derlenen APK'yı `aapt2` ve `apksigner` ile denetler; aşağıdakilerden biri farklıysa
+derleme **başarısız olur**:
+
+| Denetim | Beklenen |
+|---------|----------|
+| Paket kimliği | `com.kaanardadev.medilens` |
+| ABI | yalnızca `arm64-v8a` |
+| Uygulama izinleri | `CAMERA`, `INTERNET`, `VIBRATE`, `SYSTEM_ALERT_WINDOW`, `READ/WRITE_EXTERNAL_STORAGE` (SDK ≤ 32) |
+| Kütüphane izinleri | `ACCESS_NETWORK_STATE`; yalnızca debug derlemesinde Metro'ya erişim için `ACCESS_LOCAL_NETWORK` (Android 17+ telefonda izin sorulur) ve `CHANGE_WIFI_MULTICAST_STATE`; AndroidX'in uygulamaya özel `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` izni |
+| Mikrofon | `RECORD_AUDIO` **yok** |
+| Düz HTTP | Yalnızca debug manifestinde açık; ana manifestte yok |
+| JavaScript paketi | APK'da **yok** (Metro gerekir) |
+
+**Yerel derleme:** Bu makinede Android SDK yoktur ve `expo prebuild`, Türkçe karakter içeren
+`…\Masaüstü\…` yolunda başarısız oldu. Gerekirse depoyu ASCII bir yola (ör. `C:\dev\MediLens`)
+klonlayın. [`eas.json`](../apps/mobile/eas.json) ve [`.easignore`](../.easignore) depoda durur ancak
+bu akışta kullanılmaz.
 
 ## 3. Backend Bağlantısı
 
@@ -100,7 +137,8 @@ adb reverse tcp:8081 tcp:8081    # Metro
 EXPO_PUBLIC_API_BASE_URL=http://localhost:8000
 ```
 
-API ve Metro yerel ağa açılmaz. Bitince: `adb reverse --remove-all`.
+API yerel ağa açılmaz. Windows Güvenlik Duvarı Node.js için izin sorarsa **İptal** deyin; USB
+bağlantısı için ağ izni gerekmez. Bitince: `adb reverse --remove-all`.
 
 ### Seçenek B — Güvenilir yerel ağ (Wi-Fi), geçici
 
@@ -126,14 +164,18 @@ kullanmayın.**
    ```
 
 5. `apps/mobile/.env`: `EXPO_PUBLIC_API_BASE_URL=http://192.168.1.23:8000`
-6. Metro: `cd apps/mobile && npx expo start --dev-client`
+6. Metro'yu §2.4'teki gibi başlatın.
+
+Yönlendiricide port yönlendirme açmayın ve API için tünel kullanmayın: API internete açılmamalıdır.
 
 **Bitince (zorunlu):**
 
 ```powershell
 Remove-NetFirewallRule -DisplayName "MediLens dev API (temporary)"
 Remove-NetFirewallRule -DisplayName "MediLens dev Metro (temporary)"
-Remove-Item Env:API_BIND_ADDRESS; docker compose up -d api   # tekrar yalnızca 127.0.0.1
+Remove-Item Env:API_BIND_ADDRESS
+docker compose up -d api   # tekrar yalnızca 127.0.0.1 (POSTGRES_DB için §4 Temizlik)
+docker compose ps          # API ve PostgreSQL yalnızca 127.0.0.1'de görünmeli
 ```
 
 Düz `http` istisnası yalnızca **debug/geliştirme derlemelerinde** vardır (Expo şablonunun debug
@@ -142,30 +184,37 @@ değiştirilmedi. Pilot/production için yalnızca `https://` kullanılır.
 
 ### Bağlantı doğrulaması
 
-Önce bilgisayarda, sonra **telefonun tarayıcısında** (Seçenek A: `http://localhost:8000`,
-Seçenek B: `http://<LAN-IP>:8000`):
+Önce bilgisayarda, sonra **telefonun tarayıcısında** aynı adresi açın (Seçenek A:
+`http://localhost:8000`, Seçenek B: `http://<LAN-IP>:8000`):
 
 | Adres | Beklenen |
 |-------|----------|
 | `/api/v1/health` | `{"status":"ok", …}` (veritabanı gerekmez) |
 | `/api/v1/ready` | `{"status":"ready","checks":{"database":"ok"}}`; veritabanı kapalıysa HTTP 503 |
 
-Bilgisayarda: `curl http://127.0.0.1:8000/api/v1/ready`.
+Bilgisayarda (PowerShell): `curl.exe http://127.0.0.1:8000/api/v1/ready`. Seçenek B'de API yalnızca
+LAN IP'sinde yayımlandığı için `127.0.0.1` yanıt **vermez**; LAN IP'sini kullanın. PostgreSQL'in kapalı
+olduğunu da doğrulayın: `Test-NetConnection <LAN-IP> -Port 5432` → `TcpTestSucceeded : False`.
 
 ## 4. Kurgusal Test Veritabanı
 
 Geliştirme veritabanı (`medilens`) **değişmez**. Araç:
 [`backend/tests/tools/device_test_db.py`](../backend/tests/tools/device_test_db.py).
 
-```bash
+```powershell
 docker compose up -d db
-cd backend   # sanal ortam etkin
-python -m tests.tools.device_test_db \
-  --database-url postgresql+psycopg://medilens:change_me@127.0.0.1:5432/medilens_device_test
+cd backend   # sanal ortam: .\.venv\Scripts\Activate.ps1
+python -m tests.tools.device_test_db --database-url "postgresql+psycopg://medilens:change_me@127.0.0.1:5432/medilens_device_test"
 cd ..
-# API'yi bu veritabanıyla başlatın (Seçenek B'de API_BIND_ADDRESS de ayarlı olmalı):
-POSTGRES_DB=medilens_device_test docker compose up -d api
+docker compose build api
+# API'yi bu veritabanıyla başlatın (Seçenek B'de API_BIND_ADDRESS de aynı pencerede ayarlı olmalı):
+$env:POSTGRES_DB = "medilens_device_test"
+docker compose up -d api
 ```
+
+`change_me`, `.env.example` içindeki yerel geliştirme değeridir; `.env` dosyanızda farklıysa onu
+kullanın. `$env:` değişkenleri yalnızca o PowerShell penceresinde geçerlidir: test boyunca API'yi
+**aynı pencereden** yönetin, yoksa API geliştirme veritabanına döner.
 
 Kurallar: Adı `_device_test` ile bitmeyen veritabanları reddedilir; dolu bir katalog
 `--recreate` olmadan ezilmez. Veriler gerçek CLI'lardan (onay, doğrulama, yayın) geçer; görünürlük
@@ -182,10 +231,11 @@ kuralları değişmez (taslak ve geri çekilmiş belgeler gizli kalır). Tüm ad
 
 **Temizlik:**
 
-```bash
+```powershell
+Remove-Item Env:POSTGRES_DB
 docker compose up -d api                      # geliştirme veritabanına dön
-cd backend && python -m tests.tools.device_test_db --drop \
-  --database-url postgresql+psycopg://medilens:change_me@127.0.0.1:5432/medilens_device_test
+cd backend
+python -m tests.tools.device_test_db --drop --database-url "postgresql+psycopg://medilens:change_me@127.0.0.1:5432/medilens_device_test"
 ```
 
 ## 5. Test Malzemesi
@@ -205,13 +255,14 @@ Ambalaj görüntüleri: `backend/tests/fixtures/pilot_e2e/pilotkurgu_500.png`,
 
 ## 6. Test Listesi
 
-Her satır için **PASS / FAIL / NOT TESTED** kaydedin (FAIL için not + ekran kaydı).
+39 testi A'dan G'ye sırayla uygulayın (G grubu servisleri durdurur, en sona bırakın). Her satır için
+**PASS / FAIL / NOT TESTED** kaydedin (FAIL için not + ekran kaydı); sonuçları §7 şablonuna yazın.
 
 ### A. Kurulum ve başlangıç
 
 | ID | Adımlar | Beklenen |
 |----|---------|----------|
-| A-01 | EAS bağlantısından APK'yı indirip kurun | Kurulum tamamlanır; "MediLens AI" simgesi görünür |
+| A-01 | GitHub Actions APK'sını indirip kurun (§2.2–2.3) | Kurulum tamamlanır; "MediLens AI" simgesi görünür |
 | A-02 | Uygulamayı açın; dev client'ta Metro sunucusunu seçin | JS paketi yüklenir; karşılama ekranı, ardından ana ekran |
 | A-03 | Sekmeler ve geri hareketi arasında gezinin | Ekranlar açılır, geri hareketi çalışır, çökme yok |
 | A-04 | Ayarlar'dan açık ve koyu temayı değiştirin | Tüm ekranlar okunaklı; uygulama yeniden açılınca tema korunur |
@@ -286,7 +337,7 @@ Her satır için **PASS / FAIL / NOT TESTED** kaydedin (FAIL için not + ekran k
 ```text
 Tarih:                     Test eden:
 Cihaz / model:             Android sürümü:         Güvenlik yaması:
-Kurulum:                   EAS development APK (build ID: …)
+Kurulum:                   GitHub Actions debug APK (run ID: …)
 Bağlantı:                  Seçenek A (USB adb reverse) / Seçenek B (LAN, Private profil)
 Uygulama commit'i:         Backend commit'i:
 Veritabanı:                medilens_device_test (kurgusal)
@@ -297,7 +348,8 @@ A-01
 G-05
 
 Açık sorunlar:
-Temizlik yapıldı mı (güvenlik duvarı kuralları, API_BIND_ADDRESS, adb reverse, --drop)?
+Temizlik yapıldı mı (güvenlik duvarı kuralları, API_BIND_ADDRESS, POSTGRES_DB, adb reverse, --drop,
+bilinmeyen kaynak izni)?
 ```
 
 Kayıtlar commit ile birlikte saklanır ve [pilot-readiness.md](pilot-readiness.md) kabul listesine

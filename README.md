@@ -429,8 +429,8 @@ Ayarlar (açık / koyu / sistem teması). Ayrıntılar: **[docs/mobile-frontend.
   olduğunu doğrulamaz ve İTS sorgusu değildir. Ayrıntılar:
   **[docs/barcode-scanning.md](docs/barcode-scanning.md)**.
 - Kamera izni ve `app.json` izin ayarlarının uygulanması için bir **geliştirme derlemesi**
-  önerilir: `npx expo run:android` (Android SDK gerekir) veya
-  `npx eas-cli@latest build --profile development`.
+  gerekir: APK'yı GitHub Actions derler (*Android APK build*); indirme ve kurulum:
+  [docs/android-device-testing.md](docs/android-device-testing.md#2-geliştirme-derlemesi-github-actions-apk).
 - **Kamera sekmesi** (fotoğrafla tanıma) gerçek kamera ve galeriyi kullanır; API modunda fotoğraf
   önizlemeden sonra OCR için backend'e gönderilir (saklanmaz), demo modunda hiçbir yere gönderilmez
   ve sonuç etiketli kurgusal senaryodur. Ayrıntılar: [docs/photo-recognition.md](docs/photo-recognition.md).
