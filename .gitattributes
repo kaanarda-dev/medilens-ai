@@ -13,3 +13,6 @@
 *.otf binary
 *.woff binary
 *.woff2 binary
+
+# Bundled design prototype: a generated export, not source code.
+design/reference/*.html linguist-generated
